@@ -1,0 +1,12 @@
+{
+  "name": "dhayre-server-setup-bot",
+  "version": "1.0.0",
+  "description": "Standalone Discord bot to set up all 34 roles, style channels in Bold Serif font, and post role info.",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "discord.js": "^14.16.3"
+  }
+}

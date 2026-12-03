@@ -3,7 +3,7 @@
 //   !setup-all        -> Creates all 34 roles, sets up Voice channels, and styles all channels
 //   !setup-roles      -> Creates all 34 roles (33 DADDYCALLING roles verbatim + VC MOD)
 //   !setup-vc         -> Creates the VOICE category + VCs/Stage with smart config (skips existing)
-//   !style-channels   -> Styles categories (ใ―――― ├⪋・NAME・⪌┤ ――――ไ) & channels (emoji・𝑰𝒕𝒂𝒍𝒊𝒄)
+//   !style-channels   -> Styles categories (ใ───── ├⊴・NAME・⊵┤ ─────ไ) & channels (emoji・𝐼𝑡𝑎𝑙𝑖𝑐)
 //   !style-serif      -> Alternate style: categories (《--¤-𝐍𝐚𝐦𝐞-¤--》) & channels (✧┊𝐧𝐚𝐦𝐞)
 //   !post-role-info   -> Posts the formatted role-info messages (with Dhayre branding)
 //
@@ -46,18 +46,18 @@ const client = new Client({
 const tempVoiceChannels = new Set();
 
 // ---------------------------------------------------------------------------
-// Unicode Font Converters
+// Unicode Font Converters (Matches NRZ Server: 𝑃𝑣𝑡 𝐺𝑒𝑛𝑒𝑟𝑎𝑡𝑜𝑟, 𝐴𝑛𝑛𝑜𝑢𝑛𝑐𝑒𝑚𝑒𝑛𝑡)
 // ---------------------------------------------------------------------------
-function toBoldItalic(text) {
+function toSerifItalic(text) {
   let out = '';
   for (const ch of text) {
     const code = ch.codePointAt(0);
-    if (code >= 0x41 && code <= 0x5a) {
-      out += String.fromCodePoint(0x1d468 + (code - 0x41)); // 𝑨-𝒁
+    if (ch === 'h') {
+      out += '\u210e'; // ℎ (Mathematical Italic Small H)
+    } else if (code >= 0x41 && code <= 0x5a) {
+      out += String.fromCodePoint(0x1d434 + (code - 0x41)); // 𝐴-𝑍
     } else if (code >= 0x61 && code <= 0x7a) {
-      out += String.fromCodePoint(0x1d482 + (code - 0x61)); // 𝒂-𝒛
-    } else if (code >= 0x30 && code <= 0x39) {
-      out += String.fromCodePoint(0x1d7ec + (code - 0x30)); // 𝟬-𝟵
+      out += String.fromCodePoint(0x1d44e + (code - 0x61)); // 𝑎-𝑧
     } else {
       out += ch;
     }
@@ -82,51 +82,103 @@ function toBoldSerif(text) {
   return out;
 }
 
+// Convert any fancy Unicode Discord font back to clean ASCII
+const SMALL_CAPS_MAP = {
+  'ᴀ': 'a', 'ʙ': 'b', 'ᴄ': 'c', 'ᴅ': 'd', 'ᴇ': 'e', 'ꜰ': 'f', 'ɢ': 'g',
+  'ʜ': 'h', 'ɪ': 'i', 'ᴊ': 'j', 'ᴋ': 'k', 'ʟ': 'l', 'ᴍ': 'm', 'ɴ': 'n',
+  'ᴏ': 'o', 'ᴘ': 'p', 'ǫ': 'q', 'ʀ': 'r', 'ꜱ': 's', 'ᴛ': 't', 'ᴜ': 'u',
+  'ᴠ': 'v', 'ᴡ': 'w', 'x': 'x', 'ʏ': 'y', 'ᴢ': 'z',
+};
+
+const SPECIAL_MATH_MAP = {
+  0x210e: 'h', 0x212c: 'B', 0x2130: 'E', 0x2131: 'F', 0x210b: 'H',
+  0x2110: 'I', 0x2112: 'L', 0x2133: 'M', 0x211b: 'R', 0x212f: 'e',
+  0x210a: 'g', 0x2134: 'o',
+};
+
 function normalizeUnicodeAscii(text) {
   let out = '';
   for (const ch of text) {
-    const code = ch.codePointAt(0);
-    if (code === 0x210e) {
-      out += 'h'; // Planck constant italic h
-    } else if (code >= 0x1d400 && code <= 0x1d419) {
-      out += String.fromCodePoint(0x41 + (code - 0x1d400));
-    } else if (code >= 0x1d41a && code <= 0x1d433) {
-      out += String.fromCodePoint(0x61 + (code - 0x1d41a));
-    } else if (code >= 0x1d434 && code <= 0x1d44d) {
-      out += String.fromCodePoint(0x41 + (code - 0x1d434));
-    } else if (code >= 0x1d44e && code <= 0x1d467) {
-      out += String.fromCodePoint(0x61 + (code - 0x1d44e));
-    } else if (code >= 0x1d468 && code <= 0x1d481) {
-      out += String.fromCodePoint(0x41 + (code - 0x1d468));
-    } else if (code >= 0x1d482 && code <= 0x1d49b) {
-      out += String.fromCodePoint(0x61 + (code - 0x1d482));
-    } else if (code >= 0x1d7ce && code <= 0x1d7d7) {
-      out += String.fromCodePoint(0x30 + (code - 0x1d7ce));
-    } else if (code >= 0x1d7ec && code <= 0x1d7f5) {
-      out += String.fromCodePoint(0x30 + (code - 0x1d7ec));
-    } else {
-      out += ch;
+    if (SMALL_CAPS_MAP[ch]) {
+      out += SMALL_CAPS_MAP[ch];
+      continue;
     }
+    const code = ch.codePointAt(0);
+    if (SPECIAL_MATH_MAP[code]) {
+      out += SPECIAL_MATH_MAP[code];
+      continue;
+    }
+    const letterRanges = [
+      [0x1d400, 0x1d419, 0x41], [0x1d41a, 0x1d433, 0x61], // Bold
+      [0x1d434, 0x1d44d, 0x41], [0x1d44e, 0x1d467, 0x61], // Italic
+      [0x1d468, 0x1d481, 0x41], [0x1d482, 0x1d49b, 0x61], // Bold Italic
+      [0x1d49c, 0x1d4b5, 0x41], [0x1d4b6, 0x1d4cf, 0x61], // Script
+      [0x1d4d0, 0x1d4e9, 0x41], [0x1d4ea, 0x1d503, 0x61], // Bold Script
+      [0x1d504, 0x1d51d, 0x41], [0x1d51e, 0x1d537, 0x61], // Fraktur
+      [0x1d56c, 0x1d585, 0x41], [0x1d586, 0x1d59f, 0x61], // Bold Fraktur
+      [0x1d5a0, 0x1d5b9, 0x41], [0x1d5ba, 0x1d5d3, 0x61], // Sans
+      [0x1d5d4, 0x1d5ed, 0x41], [0x1d5ee, 0x1d607, 0x61], // Sans Bold
+      [0x1d608, 0x1d621, 0x41], [0x1d622, 0x1d63b, 0x61], // Sans Italic
+      [0x1d63c, 0x1d655, 0x41], [0x1d656, 0x1d66f, 0x61], // Sans Bold Italic
+      [0x1d670, 0x1d689, 0x41], [0x1d68a, 0x1d6a3, 0x61], // Monospace
+      [0xff21, 0xff3a, 0x41],   [0xff41, 0xff5a, 0x61],   // Fullwidth
+    ];
+    let matched = false;
+    for (const [start, end, base] of letterRanges) {
+      if (code >= start && code <= end) {
+        out += String.fromCodePoint(base + (code - start));
+        matched = true;
+        break;
+      }
+    }
+    if (matched) continue;
+
+    const digitRanges = [0x1d7ce, 0x1d7d8, 0x1d7e2, 0x1d7ec, 0x1d7f6, 0xff10];
+    for (const dStart of digitRanges) {
+      if (code >= dStart && code <= dStart + 9) {
+        out += String.fromCodePoint(0x30 + (code - dStart));
+        matched = true;
+        break;
+      }
+    }
+    if (!matched) out += ch;
   }
   return out;
 }
 
+// Extract the single best emoji (if any) and the clean ASCII base name,
+// stripping any old duplicate emojis, pipes (|, ||), dots (・, •), arrows (», ›), or box borders.
 function extractLeadingEmojiAndBase(name) {
   let clean = normalizeUnicodeAscii(name);
-  // Strip known category wrappers
+
+  // Strip category wrappers (NRZ, Bold Serif, old box-drawing borders, leading dots)
   clean = clean
-    .replace(/^ใ[―—\-]+\s*├⪋・/, '')
-    .replace(/・⪌┤\s*[―—\-]+ไ$/, '')
+    .replace(/^ใ[―—─\-]+\s*├[⪋⊴]・/, '')
+    .replace(/・[⪌⊵]┤\s*[―—─\-]+ไ$/, '')
     .replace(/^《--¤-/, '')
     .replace(/-¤--》$/, '')
     .replace(/^✧┊\s*/, '')
     .trim();
 
-  // Check if channel already has an "emoji・" prefix (e.g. "💬・General-Chat")
-  const dotMatch = clean.match(/^([^\w\s]{1,6})\s*・\s*(.+)$/);
-  if (dotMatch) {
-    return { emoji: dotMatch[1], base: dotMatch[2].trim() };
+  // Strip box-drawing / star borders inside category names (e.g. "┌─⭐═⭐ GATEWAY ⭐═⭐─┐" or "| VISHNU PVT |")
+  clean = clean
+    .replace(/^[┌┐└┘─═⭐★☆|│┃「」.\s]+/, '')
+    .replace(/[┌┐└┘─═⭐★☆|│┃「」\s]+$/, '')
+    .trim();
+
+  // Collect any leading emojis/decorative prefixes before the actual alphanumeric channel name
+  const firstAlnumIdx = clean.search(/[a-zA-Z0-9]/);
+  if (firstAlnumIdx > 0) {
+    const prefix = clean.slice(0, firstAlnumIdx);
+    const rest = clean.slice(firstAlnumIdx).trim();
+
+    // Extract all pictographic emojis from the prefix (e.g. "📢・📢 ||" -> ["📢", "📢"], "👋・🥷 ||" -> ["👋", "🥷"])
+    const emojis = prefix.match(/\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic})*/gu) || [];
+    // If there were 2 emojis (from a previous double-prefix), keep the original inner one (the last emoji)
+    const chosenEmoji = emojis.length > 0 ? emojis[emojis.length - 1] : null;
+    return { emoji: chosenEmoji, base: rest || clean };
   }
+
   return { emoji: null, base: clean || name };
 }
 
@@ -166,12 +218,12 @@ function toTitleCaseSlug(text, isVoice) {
 }
 
 // NRZ style from screenshots:
-//   Category: ใ―――― ├⪋・GENERAL・⪌┤ ――――ไ
-//   Channel:  💬・𝑮𝒆𝒏𝒆𝒓𝒂𝒍-𝑪𝒉𝒂𝒕
+//   Category: ใ―――― ├⊴・GENERAL・⊵┤ ――――ไ
+//   Channel:  💬・𝐺𝑒𝑛𝑒𝑟𝑎𝑙-𝐶ℎ𝑎𝑡
 function formatNrzName(channel) {
   const { emoji, base } = extractLeadingEmojiAndBase(channel.name);
   if (channel.type === ChannelType.GuildCategory) {
-    return `ใ―――― ├⪋・${base.toUpperCase()}・⪌┤ ――――ไ`;
+    return `ใ───── ├⊴・${base.toUpperCase()}・⊵┤ ─────ไ`;
   }
   if (channel.type === ChannelType.GuildStageVoice) {
     return toTitleCaseSlug(base, true);
@@ -179,7 +231,7 @@ function formatNrzName(channel) {
   const isVoice = channel.type === ChannelType.GuildVoice;
   const icon = emoji || pickDefaultEmoji(base, channel.type);
   const formattedBase = toTitleCaseSlug(base, isVoice);
-  return `${icon}・${toBoldItalic(formattedBase)}`;
+  return `${icon}・${toSerifItalic(formattedBase)}`;
 }
 
 // Previous Bold Serif style (kept as !style-serif)
@@ -201,30 +253,30 @@ function formatSerifName(channel) {
 // ---------------------------------------------------------------------------
 // Voice Category + Channels Setup (!setup-vc) — skips any already present
 // ---------------------------------------------------------------------------
-const VOICE_CATEGORY_NAME = 'ใ―――― ├⪋・VOICE・⪌┤ ――――ไ';
+const VOICE_CATEGORY_NAME = 'ใ───── ├⊴・VOICE・⊵┤ ─────ไ';
 
 const VOICE_CHANNELS = [
   {
     key: 'pvt generator',
-    name: `➕・${toBoldItalic('Pvt Generator')}`,
+    name: `➕・${toSerifItalic('Pvt Generator')}`,
     type: ChannelType.GuildVoice,
     userLimit: 0,
   },
   {
     key: 'create vc',
-    name: `➕・${toBoldItalic('Create VC')}`,
+    name: `➕・${toSerifItalic('Create VC')}`,
     type: ChannelType.GuildVoice,
     userLimit: 0,
   },
   {
     key: 'hangout club',
-    name: `🎮・${toBoldItalic('Hangout Club')}`,
+    name: `🎮・${toSerifItalic('Hangout Club')}`,
     type: ChannelType.GuildVoice,
     userLimit: 0,
   },
   {
     key: 'music',
-    name: `🎵・${toBoldItalic('Music')}`,
+    name: `🎵・${toSerifItalic('Music')}`,
     type: ChannelType.GuildVoice,
     userLimit: 99,
   },
@@ -236,7 +288,7 @@ const VOICE_CHANNELS = [
   },
   {
     key: 'afk',
-    name: `📕・${toBoldItalic('AFK')}`,
+    name: `📕・${toSerifItalic('AFK')}`,
     type: ChannelType.GuildVoice,
     userLimit: 0,
     isAfk: true,
@@ -246,7 +298,6 @@ const VOICE_CHANNELS = [
 async function runSetupVoice(guild) {
   const channels = await guild.channels.fetch();
 
-  // Find or create VOICE category
   let voiceCategory = channels.find(
     (c) =>
       c &&
@@ -479,7 +530,7 @@ async function runStyleChannels(guild, formatter) {
     try {
       await channel.setName(newName, 'Channel font styling');
       renamed += 1;
-      await sleep(600);
+      await sleep(800);
     } catch (err) {
       failed.push(`${channel.name} (${err.message})`);
     }
@@ -492,7 +543,6 @@ async function runStyleChannels(guild, formatter) {
 // ---------------------------------------------------------------------------
 client.on('voiceStateUpdate', async (oldState, newState) => {
   try {
-    // 1. User joined Pvt Generator or Create VC
     if (newState.channel && newState.member) {
       const baseName = extractLeadingEmojiAndBase(newState.channel.name).base.toLowerCase();
       const isPvt = baseName === 'pvt generator';
@@ -535,7 +585,6 @@ client.on('voiceStateUpdate', async (oldState, newState) => {
       }
     }
 
-    // 2. Clean up empty temp VC when someone leaves
     if (
       oldState.channel &&
       tempVoiceChannels.has(oldState.channel.id) &&
@@ -619,7 +668,7 @@ client.on('messageCreate', async (message) => {
   if (cmd === '!style-channels' || cmd === '!style-serif') {
     const formatter = cmd === '!style-serif' ? formatSerifName : formatNrzName;
     const status = await message.reply(
-      `Styling all categories & channels in **${guild.name}**...`
+      `Styling all categories & channels in **${guild.name}** (Note: Discord limits channel renames to 2 per 10 mins per channel)...`
     );
     const { renamed, skipped, failed } = await runStyleChannels(guild, formatter);
     return status.edit(

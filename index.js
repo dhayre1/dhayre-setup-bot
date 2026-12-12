@@ -1,5 +1,4 @@
-require('dotenv').config();
-const express = require('express');
+const http = require('http');
 const {
   Client,
   GatewayIntentBits,
@@ -9,17 +8,23 @@ const {
 } = require('discord.js');
 
 // ============================================================================
-// 1. EXPRESS KEEP-ALIVE SERVER (RENDER FREE TIER)
+// 1. BUILT-IN HTTP KEEP-ALIVE SERVER (ZERO EXTRA DEPENDENCIES FOR RENDER)
 // ============================================================================
-const app = express();
 const PORT = process.env.PORT || 3000;
 
-app.get('/', (_req, res) => res.send('OK - Dhayre Server Setup Bot is running'));
-app.get('/health', (_req, res) => res.json({ status: 'ok', uptime: process.uptime() }));
-
-app.listen(PORT, () => {
-  console.log(`Keep-alive server listening on port ${PORT}`);
-});
+http
+  .createServer((req, res) => {
+    if (req.url === '/health') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ status: 'ok', uptime: process.uptime() }));
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'text/plain' });
+    res.end('OK - Dhayre Server Setup Bot is running');
+  })
+  .listen(PORT, () => {
+    console.log(`Keep-alive server listening on port ${PORT}`);
+  });
 
 // ============================================================================
 // 2. DISCORD CLIENT
@@ -448,7 +453,6 @@ async function runSetupRoles(guild) {
   await guild.roles.fetch();
   let created = 0;
   let skipped = 0;
-  const createdOrFound = [];
 
   // Create from bottom to top so role hierarchy stacks cleanly
   const reversed = [...ROLES_CONFIG].reverse();
@@ -458,11 +462,10 @@ async function runSetupRoles(guild) {
     );
     if (existing) {
       skipped++;
-      createdOrFound.push(existing);
       continue;
     }
     try {
-      const role = await guild.roles.create({
+      await guild.roles.create({
         name: cfg.name,
         color: cfg.color,
         hoist: cfg.hoist,
@@ -470,7 +473,6 @@ async function runSetupRoles(guild) {
         reason: 'Dhayre Setup Bot - Automatic Role Setup',
       });
       created++;
-      createdOrFound.push(role);
       await delay(350);
     } catch (err) {
       console.error(`Failed creating role ${cfg.name}:`, err.message);

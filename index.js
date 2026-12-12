@@ -1,38 +1,29 @@
-// index.js — Standalone Discord Server Setup Bot (Discord.js v14)
-// Commands (Server Owner or Administrator):
-//   !setup-all        -> Creates all 34 roles, sets up Voice channels, and styles all channels
-//   !setup-roles      -> Creates all 34 roles (33 DADDYCALLING roles verbatim + VC MOD)
-//   !setup-vc         -> Creates the VOICE category + VCs/Stage with smart config (skips existing)
-//   !style-channels   -> Styles categories (ใ───── ├⊴・NAME・⊵┤ ─────ไ) & channels (emoji・𝐼𝑡𝑎𝑙𝑖𝑐)
-//   !style-serif      -> Alternate style: categories (《--¤-𝐍𝐚𝐦𝐞-¤--》) & channels (✧┊𝐧𝐚𝐦𝐞)
-//   !post-role-info   -> Posts the formatted role-info messages (with Dhayre branding)
-//
-// Live Feature:
-//   Joining "Pvt Generator" creates a locked private VC; joining "Create VC" creates an open VC.
-//   Temporary VCs auto-delete when everyone leaves.
-//
-// Environment Variable required on Render:
-//   DISCORD_TOKEN = your bot token from Discord Developer Portal
-
-const http = require('http');
+require('dotenv').config();
+const express = require('express');
 const {
   Client,
   GatewayIntentBits,
-  PermissionFlagsBits,
   ChannelType,
+  PermissionFlagsBits: P,
+  EmbedBuilder,
 } = require('discord.js');
 
-const P = PermissionFlagsBits;
-
-// Keep-alive HTTP server for Render free tier
+// ============================================================================
+// 1. EXPRESS KEEP-ALIVE SERVER (RENDER FREE TIER)
+// ============================================================================
+const app = express();
 const PORT = process.env.PORT || 3000;
-http
-  .createServer((req, res) => {
-    res.writeHead(200, { 'Content-Type': 'text/plain' });
-    res.end('OK - Dhayre Server Setup Bot is running');
-  })
-  .listen(PORT, () => console.log(`Health server listening on port ${PORT}`));
 
+app.get('/', (_req, res) => res.send('OK - Dhayre Server Setup Bot is running'));
+app.get('/health', (_req, res) => res.json({ status: 'ok', uptime: process.uptime() }));
+
+app.listen(PORT, () => {
+  console.log(`Keep-alive server listening on port ${PORT}`);
+});
+
+// ============================================================================
+// 2. DISCORD CLIENT
+// ============================================================================
 const client = new Client({
   intents: [
     GatewayIntentBits.Guilds,
@@ -42,22 +33,30 @@ const client = new Client({
   ],
 });
 
-// Track temporary voice channels created by Pvt Generator / Create VC
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Track temporary Join-To-Create voice channel IDs
 const tempVoiceChannels = new Set();
 
-// ---------------------------------------------------------------------------
-// Unicode Font Converters (Matches NRZ Server: 𝑃𝑣𝑡 𝐺𝑒𝑛𝑒𝑟𝑎𝑡𝑜𝑟, 𝐴𝑛𝑛𝑜𝑢𝑛𝑐𝑒𝑚𝑒𝑛𝑡)
-// ---------------------------------------------------------------------------
-function toSerifItalic(text) {
+// ============================================================================
+// 3. UNICODE FONT & STYLE ENGINE (EXACT VIDEO STYLE)
+// ============================================================================
+
+// Mathematical Bold Serif (A-Z, a-z, 0-9) for Category Headers & Featured VCs
+const BOLD_SERIF_UPPER = 0x1d400; // 𝐀
+const BOLD_SERIF_LOWER = 0x1d41a; // 𝐚
+const BOLD_SERIF_DIGIT = 0x1d7ce; // 𝟎
+
+function toBoldSerif(str) {
   let out = '';
-  for (const ch of text) {
+  for (const ch of str) {
     const code = ch.codePointAt(0);
-    if (ch === 'h') {
-      out += '\u210e'; // ℎ (Mathematical Italic Small H)
-    } else if (code >= 0x41 && code <= 0x5a) {
-      out += String.fromCodePoint(0x1d434 + (code - 0x41)); // 𝐴-𝑍
-    } else if (code >= 0x61 && code <= 0x7a) {
-      out += String.fromCodePoint(0x1d44e + (code - 0x61)); // 𝑎-𝑧
+    if (code >= 65 && code <= 90) {
+      out += String.fromCodePoint(BOLD_SERIF_UPPER + (code - 65));
+    } else if (code >= 97 && code <= 122) {
+      out += String.fromCodePoint(BOLD_SERIF_LOWER + (code - 97));
+    } else if (code >= 48 && code <= 57) {
+      out += String.fromCodePoint(BOLD_SERIF_DIGIT + (code - 48));
     } else {
       out += ch;
     }
@@ -65,16 +64,23 @@ function toSerifItalic(text) {
   return out;
 }
 
-function toBoldSerif(text) {
+// Mathematical Serif Italic (A-Z, a-z) for Channel Names
+// Note: Unicode has no U+1D455 for italic 'h'; the canonical character is U+210E (ℎ)
+const ITALIC_SERIF_UPPER = 0x1d434; // 𝐴
+const ITALIC_SERIF_LOWER = 0x1d44e; // 𝑎
+
+function toItalicSerif(str) {
   let out = '';
-  for (const ch of text) {
+  for (const ch of str) {
     const code = ch.codePointAt(0);
-    if (code >= 0x41 && code <= 0x5a) {
-      out += String.fromCodePoint(0x1d400 + (code - 0x41));
-    } else if (code >= 0x61 && code <= 0x7a) {
-      out += String.fromCodePoint(0x1d41a + (code - 0x61));
-    } else if (code >= 0x30 && code <= 0x39) {
-      out += String.fromCodePoint(0x1d7ce + (code - 0x30));
+    if (code >= 65 && code <= 90) {
+      out += String.fromCodePoint(ITALIC_SERIF_UPPER + (code - 65));
+    } else if (code >= 97 && code <= 122) {
+      if (ch === 'h') {
+        out += '\u210e'; // ℎ
+      } else {
+        out += String.fromCodePoint(ITALIC_SERIF_LOWER + (code - 97));
+      }
     } else {
       out += ch;
     }
@@ -82,317 +88,162 @@ function toBoldSerif(text) {
   return out;
 }
 
-// Convert any fancy Unicode Discord font back to clean ASCII
-const SMALL_CAPS_MAP = {
-  'ᴀ': 'a', 'ʙ': 'b', 'ᴄ': 'c', 'ᴅ': 'd', 'ᴇ': 'e', 'ꜰ': 'f', 'ɢ': 'g',
-  'ʜ': 'h', 'ɪ': 'i', 'ᴊ': 'j', 'ᴋ': 'k', 'ʟ': 'l', 'ᴍ': 'm', 'ɴ': 'n',
-  'ᴏ': 'o', 'ᴘ': 'p', 'ǫ': 'q', 'ʀ': 'r', 'ꜱ': 's', 'ᴛ': 't', 'ᴜ': 'u',
-  'ᴠ': 'v', 'ᴡ': 'w', 'x': 'x', 'ʏ': 'y', 'ᴢ': 'z',
-};
-
-const SPECIAL_MATH_MAP = {
-  0x210e: 'h', 0x212c: 'B', 0x2130: 'E', 0x2131: 'F', 0x210b: 'H',
-  0x2110: 'I', 0x2112: 'L', 0x2133: 'M', 0x211b: 'R', 0x212f: 'e',
-  0x210a: 'g', 0x2134: 'o',
-};
-
-function normalizeUnicodeAscii(text) {
+// Convert fancy Unicode mathematical alphabets back to plain ASCII
+function normalizeUnicodeToAscii(str) {
   let out = '';
-  for (const ch of text) {
-    if (SMALL_CAPS_MAP[ch]) {
-      out += SMALL_CAPS_MAP[ch];
-      continue;
+  for (const ch of str) {
+    const cp = ch.codePointAt(0);
+    if (cp === 0x210e) {
+      out += 'h';
+    } else if (cp >= 0x1d400 && cp <= 0x1d419) {
+      out += String.fromCharCode(65 + (cp - 0x1d400));
+    } else if (cp >= 0x1d41a && cp <= 0x1d433) {
+      out += String.fromCharCode(97 + (cp - 0x1d41a));
+    } else if (cp >= 0x1d434 && cp <= 0x1d44d) {
+      out += String.fromCharCode(65 + (cp - 0x1d434));
+    } else if (cp >= 0x1d44e && cp <= 0x1d467) {
+      out += String.fromCharCode(97 + (cp - 0x1d44e));
+    } else if (cp >= 0x1d468 && cp <= 0x1d481) {
+      out += String.fromCharCode(65 + (cp - 0x1d468));
+    } else if (cp >= 0x1d482 && cp <= 0x1d49b) {
+      out += String.fromCharCode(97 + (cp - 0x1d482));
+    } else if (cp >= 0x1d5d4 && cp <= 0x1d5ed) {
+      out += String.fromCharCode(65 + (cp - 0x1d5d4));
+    } else if (cp >= 0x1d5ee && cp <= 0x1d607) {
+      out += String.fromCharCode(97 + (cp - 0x1d5ee));
+    } else if (cp >= 0x1d7ce && cp <= 0x1d7d7) {
+      out += String.fromCharCode(48 + (cp - 0x1d7ce));
+    } else {
+      out += ch;
     }
-    const code = ch.codePointAt(0);
-    if (SPECIAL_MATH_MAP[code]) {
-      out += SPECIAL_MATH_MAP[code];
-      continue;
-    }
-    const letterRanges = [
-      [0x1d400, 0x1d419, 0x41], [0x1d41a, 0x1d433, 0x61], // Bold
-      [0x1d434, 0x1d44d, 0x41], [0x1d44e, 0x1d467, 0x61], // Italic
-      [0x1d468, 0x1d481, 0x41], [0x1d482, 0x1d49b, 0x61], // Bold Italic
-      [0x1d49c, 0x1d4b5, 0x41], [0x1d4b6, 0x1d4cf, 0x61], // Script
-      [0x1d4d0, 0x1d4e9, 0x41], [0x1d4ea, 0x1d503, 0x61], // Bold Script
-      [0x1d504, 0x1d51d, 0x41], [0x1d51e, 0x1d537, 0x61], // Fraktur
-      [0x1d56c, 0x1d585, 0x41], [0x1d586, 0x1d59f, 0x61], // Bold Fraktur
-      [0x1d5a0, 0x1d5b9, 0x41], [0x1d5ba, 0x1d5d3, 0x61], // Sans
-      [0x1d5d4, 0x1d5ed, 0x41], [0x1d5ee, 0x1d607, 0x61], // Sans Bold
-      [0x1d608, 0x1d621, 0x41], [0x1d622, 0x1d63b, 0x61], // Sans Italic
-      [0x1d63c, 0x1d655, 0x41], [0x1d656, 0x1d66f, 0x61], // Sans Bold Italic
-      [0x1d670, 0x1d689, 0x41], [0x1d68a, 0x1d6a3, 0x61], // Monospace
-      [0xff21, 0xff3a, 0x41],   [0xff41, 0xff5a, 0x61],   // Fullwidth
-    ];
-    let matched = false;
-    for (const [start, end, base] of letterRanges) {
-      if (code >= start && code <= end) {
-        out += String.fromCodePoint(base + (code - start));
-        matched = true;
-        break;
-      }
-    }
-    if (matched) continue;
-
-    const digitRanges = [0x1d7ce, 0x1d7d8, 0x1d7e2, 0x1d7ec, 0x1d7f6, 0xff10];
-    for (const dStart of digitRanges) {
-      if (code >= dStart && code <= dStart + 9) {
-        out += String.fromCodePoint(0x30 + (code - dStart));
-        matched = true;
-        break;
-      }
-    }
-    if (!matched) out += ch;
   }
-  return out;
+  return out.normalize('NFKC');
 }
 
-// Extract the single best emoji (if any) and the clean ASCII base name,
-// stripping any old duplicate emojis, pipes (|, ||), dots (・, •), arrows (», ›), or box borders.
-function extractLeadingEmojiAndBase(name) {
-  let clean = normalizeUnicodeAscii(name);
+// Strip decorative borders, emojis, separators to get clean comparison key
+function stripToPlain(name) {
+  let s = normalizeUnicodeToAscii(name);
+  // Remove emojis & pictographs
+  s = s.replace(/\p{Extended_Pictographic}|\uFE0F|\u200D/gu, ' ');
+  // Remove decorative border & symbol characters
+  s = s.replace(/[ใไʅʃƪ╭╮꧁꧂├┤⊴⊵⪋⪌⪬⪭◅▻・•·✦✧┊┃│║《》¤─━―—=┌┐⭐]/g, ' ');
+  // Remove leading/trailing pipes, dashes, punctuation
+  s = s.replace(/\|+/g, ' ');
+  s = s.replace(/^[\s\-_.•:]+|[\s\-_.•:]+$/g, '');
+  s = s.replace(/\s+/g, ' ').trim();
+  return s;
+}
 
-  // Strip category wrappers (NRZ, Bold Serif, old box-drawing borders, leading dots)
-  clean = clean
-    .replace(/^ใ[―—─\-]+\s*├[⪋⊴]・/, '')
-    .replace(/・[⪌⊵]┤\s*[―—─\-]+ไ$/, '')
-    .replace(/^《--¤-/, '')
-    .replace(/-¤--》$/, '')
-    .replace(/^✧┊\s*/, '')
-    .trim();
+function canonicalKey(name) {
+  return stripToPlain(name).toLowerCase().replace(/[^a-z0-9]+/g, '');
+}
 
-  // Strip box-drawing / star borders inside category names (e.g. "┌─⭐═⭐ GATEWAY ⭐═⭐─┐" or "| VISHNU PVT |")
-  clean = clean
-    .replace(/^[┌┐└┘─═⭐★☆|│┃「」.\s]+/, '')
-    .replace(/[┌┐└┘─═⭐★☆|│┃「」\s]+$/, '')
-    .trim();
-
-  // Collect any leading emojis/decorative prefixes before the actual alphanumeric channel name
-  const firstAlnumIdx = clean.search(/[a-zA-Z0-9]/);
-  if (firstAlnumIdx > 0) {
-    const prefix = clean.slice(0, firstAlnumIdx);
-    const rest = clean.slice(firstAlnumIdx).trim();
-
-    // Extract all pictographic emojis from the prefix (e.g. "📢・📢 ||" -> ["📢", "📢"], "👋・🥷 ||" -> ["👋", "🥷"])
-    const emojis = prefix.match(/\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic})*/gu) || [];
-    // If there were 2 emojis (from a previous double-prefix), keep the original inner one (the last emoji)
-    const chosenEmoji = emojis.length > 0 ? emojis[emojis.length - 1] : null;
-    return { emoji: chosenEmoji, base: rest || clean };
+function formatCategoryName(plainName, isPrivateOrnate = false) {
+  const upper = plainName.trim().toUpperCase();
+  const styled = toBoldSerif(upper);
+  if (isPrivateOrnate || /\bPVT\b/i.test(upper)) {
+    const dashes = upper.length >= 11 ? '──' : '───';
+    return `꧁${dashes} ✦ ${styled} ✦ ${dashes}꧂`;
   }
-
-  return { emoji: null, base: clean || name };
+  // Adaptive dash count so mobile sidebar never truncates with "..."
+  const dashes = upper.length >= 11 ? '───' : upper.length >= 8 ? '────' : '─────';
+  return `ใ${dashes} ├⊴・${styled}・⊵┤ ${dashes}ไ`;
 }
 
-function pickDefaultEmoji(base, type) {
-  const lower = base.toLowerCase();
-  if (lower.includes('welcome')) return '👋';
-  if (lower.includes('rule') || lower.includes('home')) return '📕';
-  if (lower.includes('boost')) return '💎';
-  if (lower.includes('verify') || lower.includes('verification')) return '✅';
-  if (lower.includes('announce')) return '📢';
-  if (lower.includes('alert') || lower.includes('upload') || lower.includes('update')) return '📌';
-  if (lower.includes('staff')) return '👤';
-  if (lower.includes('ticket') || lower.includes('support')) return '🎫';
-  if (lower.includes('control')) return '🚨';
-  if (lower.includes('general') || lower.includes('chat')) return '💬';
-  if (lower.includes('media') || lower.includes('photo')) return '📷';
-  if (lower.includes('bot') || lower.includes('command')) return '🤖';
-  if (lower.includes('pvt') || lower.includes('create') || lower.includes('generator')) return '➕';
-  if (lower.includes('hangout') || lower.includes('game') || lower.includes('gaming')) return '🎮';
-  if (lower.includes('music')) return '🎵';
-  if (lower.includes('afk')) return '📕';
-  if (lower.includes('interface')) return '🌀';
-  if (lower.includes('fun') || lower.includes('owo') || lower.includes('aki') || lower.includes('ttt')) return '🎲';
-  if (lower.includes('private') || lower.includes('rec')) return '🔒';
-  if (type === ChannelType.GuildVoice || type === ChannelType.GuildStageVoice) return '🔊';
-  return '✦';
-}
-
-function toTitleCaseSlug(text, isVoice) {
-  const words = text
-    .replace(/[-_]+/g, ' ')
+function toTitleCasePreservingAcronyms(text, isTextChannel = true) {
+  const acronyms = new Set(['VC', 'AFK', 'YT', 'PVT', 'PENTA', 'STAFF', 'PRIVATE', 'OP']);
+  const sep = isTextChannel ? '-' : ' ';
+  return text
     .trim()
-    .split(/\s+/)
+    .split(/[\s\-_]+/)
     .filter(Boolean)
-    .map((w) => w.charAt(0).toUpperCase() + w.slice(1));
-  return isVoice ? words.join(' ') : words.join('-');
+    .map((word) => {
+      const upper = word.toUpperCase();
+      if (acronyms.has(upper)) return upper;
+      if (/^[0-9]+$/.test(word)) return word;
+      if (/^[/(,)]+$/.test(word)) return word;
+      return word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
+    })
+    .join(sep);
 }
 
-// NRZ style from screenshots:
-//   Category: ใ―――― ├⊴・GENERAL・⊵┤ ――――ไ
-//   Channel:  💬・𝐺𝑒𝑛𝑒𝑟𝑎𝑙-𝐶ℎ𝑎𝑡
-function formatNrzName(channel) {
-  const { emoji, base } = extractLeadingEmojiAndBase(channel.name);
-  if (channel.type === ChannelType.GuildCategory) {
-    return `ใ───── ├⊴・${base.toUpperCase()}・⊵┤ ─────ไ`;
-  }
-  if (channel.type === ChannelType.GuildStageVoice) {
-    return toTitleCaseSlug(base, true);
-  }
-  const isVoice = channel.type === ChannelType.GuildVoice;
-  const icon = emoji || pickDefaultEmoji(base, channel.type);
-  const formattedBase = toTitleCaseSlug(base, isVoice);
-  return `${icon}・${toSerifItalic(formattedBase)}`;
+// Smart emoji picker when restyling existing channels that lack an emoji
+function pickEmojiForChannel(plainName, type) {
+  const k = plainName.toLowerCase();
+  if (k.includes('announce')) return '📣';
+  if (k.includes('owner')) return '👑';
+  if (k.includes('rule')) return '📝';
+  if (k.includes('welcome')) return '🥷';
+  if (k.includes('yt') || k.includes('youtube')) return '📢';
+  if (k.includes('kick') || k.includes('alert')) return '📌';
+  if (k.includes('giveaway')) return '🎁';
+  if (k.includes('donat')) return '🏦';
+  if (k.includes('boost')) return '💎';
+  if (k.includes('birth')) return '🎂';
+  if (k.includes('general') || k.includes('chat')) return '💬';
+  if (k.includes('media') || k.includes('photo')) return '📸';
+  if (k.includes('level') || k.includes('rank')) return '🏅';
+  if (k.includes('bot') || k.includes('command')) return '🍨';
+  if (k.includes('private') || k.includes('only')) return '🔒';
+  if (k.includes('live') || k.includes('friend')) return '🔊';
+  if (k.includes('gaming') || k.includes('game')) return '🎮';
+  if (k.includes('solo') || k.includes('duo') || k.includes('trio') || k.includes('squad') || k.includes('penta')) return '🎧';
+  if (k.includes('join') || k.includes('create') || k.includes('generator')) return '➕';
+  if (k.includes('music') || k.includes('bella') || k.includes('argo')) return '🎶';
+  if (k.includes('afk')) return '📕';
+  if (k.includes('movie')) return '🎬';
+  if (k.includes('casino')) return '🎰';
+  if (k.includes('owo')) return '🪙';
+  if (k.includes('staff')) return '🏝️';
+  if (k.includes('log') || k.includes('mod') || k.includes('setup') || k.includes('automod')) return '✦';
+  return type === ChannelType.GuildVoice ? '🔊' : '✦';
 }
 
-// Previous Bold Serif style (kept as !style-serif)
-function formatSerifName(channel) {
-  const { base } = extractLeadingEmojiAndBase(channel.name);
-  if (channel.type === ChannelType.GuildCategory) {
-    return `《--¤-${toBoldSerif(base)}-¤--》`;
-  }
-  if (
-    channel.type === ChannelType.GuildVoice ||
-    channel.type === ChannelType.GuildStageVoice
-  ) {
-    return `✧┊${toBoldSerif(base)}`;
-  }
-  const slug = base.toLowerCase().replace(/\s+/g, '-');
-  return `✧┊${toBoldSerif(slug)}`;
+function extractLeadingEmoji(rawName) {
+  const match = rawName.match(/^[\s✦]*(\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic})*)/u);
+  if (match) return match[1];
+  if (rawName.trim().startsWith('✦')) return '✦';
+  return null;
 }
 
-// ---------------------------------------------------------------------------
-// Voice Category + Channels Setup (!setup-vc) — skips any already present
-// ---------------------------------------------------------------------------
-const VOICE_CATEGORY_NAME = 'ใ───── ├⊴・VOICE・⊵┤ ─────ไ';
-
-const VOICE_CHANNELS = [
-  {
-    key: 'pvt generator',
-    name: `➕・${toSerifItalic('Pvt Generator')}`,
-    type: ChannelType.GuildVoice,
-    userLimit: 0,
-  },
-  {
-    key: 'create vc',
-    name: `➕・${toSerifItalic('Create VC')}`,
-    type: ChannelType.GuildVoice,
-    userLimit: 0,
-  },
-  {
-    key: 'hangout club',
-    name: `🎮・${toSerifItalic('Hangout Club')}`,
-    type: ChannelType.GuildVoice,
-    userLimit: 0,
-  },
-  {
-    key: 'music',
-    name: `🎵・${toSerifItalic('Music')}`,
-    type: ChannelType.GuildVoice,
-    userLimit: 99,
-  },
-  {
-    key: 'music',
-    name: 'Music',
-    type: ChannelType.GuildStageVoice,
-    userLimit: 0,
-  },
-  {
-    key: 'afk',
-    name: `📕・${toSerifItalic('AFK')}`,
-    type: ChannelType.GuildVoice,
-    userLimit: 0,
-    isAfk: true,
-  },
-];
-
-async function runSetupVoice(guild) {
-  const channels = await guild.channels.fetch();
-
-  let voiceCategory = channels.find(
-    (c) =>
-      c &&
-      c.type === ChannelType.GuildCategory &&
-      extractLeadingEmojiAndBase(c.name).base.toLowerCase() === 'voice'
-  );
-
-  let categoryCreated = false;
-  if (!voiceCategory) {
-    voiceCategory = await guild.channels.create({
-      name: VOICE_CATEGORY_NAME,
-      type: ChannelType.GuildCategory,
-      reason: 'Voice category setup via !setup-vc',
-    });
-    categoryCreated = true;
+function formatChannelName(emoji, displayName, styleMode = 'italic') {
+  if (styleMode === 'ornate-bold') {
+    return `${emoji}・꧁✦ ${toBoldSerif(displayName)} ✦꧂`;
   }
-
-  let created = 0;
-  let skipped = 0;
-  const failed = [];
-
-  for (const spec of VOICE_CHANNELS) {
-    const exists = channels.find(
-      (c) =>
-        c &&
-        c.type === spec.type &&
-        extractLeadingEmojiAndBase(c.name).base.toLowerCase() === spec.key
-    );
-
-    if (exists) {
-      skipped += 1;
-      continue;
-    }
-
-    try {
-      const options = {
-        name: spec.name,
-        type: spec.type,
-        parent: voiceCategory.id,
-        reason: 'Voice channel setup via !setup-vc',
-      };
-
-      if (spec.userLimit && spec.type === ChannelType.GuildVoice) {
-        options.userLimit = spec.userLimit;
-      }
-
-      if (spec.isAfk) {
-        options.permissionOverwrites = [
-          {
-            id: guild.roles.everyone.id,
-            deny: [P.Speak, P.Stream, P.UseSoundboard, P.UseExternalSounds],
-          },
-        ];
-      }
-
-      const ch = await guild.channels.create(options);
-      if (spec.isAfk) {
-        await guild.setAFKChannel(ch.id).catch(() => {});
-        await guild.setAFKTimeout(300).catch(() => {});
-      }
-      created += 1;
-      await sleep(500);
-    } catch (err) {
-      failed.push(`${spec.key} (${err.message})`);
-    }
+  if (styleMode === 'ornate-italic') {
+    return `${emoji}・꧁✦ ${toItalicSerif(displayName)} ✦꧂`;
   }
-
-  return { categoryCreated, created, skipped, failed };
+  return `${emoji}・${toItalicSerif(displayName)}`;
 }
 
-// ---------------------------------------------------------------------------
-// Exact 34 Roles (33 original DADDYCALLING roles verbatim + VC MOD)
-// ---------------------------------------------------------------------------
-const PERMS = {
-  ADMIN_ALL: [P.Administrator],
-  HEAD_MANAGEMENT: [
+// Channels that bots rely on by exact plain name (never rename these)
+const PROTECTED_CHANNEL_KEYS = new Set(['birthdaydata']);
+
+// ============================================================================
+// 4. 34-ROLE HIERARCHY (EXACT DADDYCALLING STRUCTURE + VC MOD, DHAYRE BRANDED)
+// ============================================================================
+const PERM_SETS = {
+  ADMIN: [P.Administrator],
+  HEAD_MGMT: [
     P.ManageGuild, P.ManageRoles, P.ManageChannels, P.ViewAuditLog,
     P.BanMembers, P.KickMembers, P.ModerateMembers, P.ManageMessages,
     P.ManageNicknames, P.MuteMembers, P.DeafenMembers, P.MoveMembers, P.ManageEvents,
   ],
-  MANAGEMENT: [
-    P.ManageRoles, P.ViewAuditLog, P.BanMembers, P.KickMembers, P.ModerateMembers,
-    P.ManageMessages, P.ManageNicknames, P.MuteMembers, P.DeafenMembers, P.MoveMembers,
-    P.ManageEvents,
+  MGMT: [
+    P.ManageRoles, P.ViewAuditLog, P.BanMembers, P.KickMembers,
+    P.ModerateMembers, P.ManageMessages, P.ManageNicknames,
+    P.MuteMembers, P.DeafenMembers, P.MoveMembers, P.ManageEvents,
   ],
-  DEVELOPER: [
+  DEV: [
     P.ManageGuild, P.ManageChannels, P.ManageRoles, P.ManageWebhooks,
     P.ViewAuditLog, P.ManageMessages,
   ],
   HEAD_ADMIN: [
-    P.ManageChannels, P.ManageRoles, P.ViewAuditLog, P.BanMembers, P.KickMembers,
-    P.ModerateMembers, P.ManageMessages, P.ManageNicknames, P.MuteMembers,
-    P.DeafenMembers, P.MoveMembers, P.ManageEvents,
+    P.ManageChannels, P.ManageRoles, P.ViewAuditLog, P.BanMembers,
+    P.KickMembers, P.ModerateMembers, P.ManageMessages, P.ManageNicknames,
+    P.MuteMembers, P.DeafenMembers, P.MoveMembers, P.ManageEvents,
   ],
-  ADMIN: [
+  STAFF_ADMIN: [
     P.ViewAuditLog, P.BanMembers, P.KickMembers, P.ModerateMembers,
     P.ManageMessages, P.ManageNicknames, P.MuteMembers, P.DeafenMembers,
     P.MoveMembers, P.ManageEvents,
@@ -406,7 +257,7 @@ const PERMS = {
     P.MuteMembers, P.DeafenMembers, P.MoveMembers,
   ],
   VC_MOD: [
-    P.MuteMembers, P.DeafenMembers, P.MoveMembers, P.ModerateMembers, P.ManageMessages,
+    P.MuteMembers, P.DeafenMembers, P.MoveMembers, P.ModerateMembers, P.PrioritySpeaker,
   ],
   LEAD_CREW: [
     P.ModerateMembers, P.ManageMessages, P.ManageNicknames, P.MuteMembers, P.MoveMembers,
@@ -414,395 +265,690 @@ const PERMS = {
   CREW: [
     P.ModerateMembers, P.ManageMessages, P.MuteMembers, P.MoveMembers,
   ],
-  HELPER: [
-    P.ModerateMembers, P.ManageMessages,
-  ],
+  HELPER: [P.ModerateMembers, P.ManageMessages],
   EVENT_HOST: [
-    P.ManageEvents, P.MoveMembers, P.MuteMembers, P.ChangeNickname,
-    P.AttachFiles, P.EmbedLinks,
-  ],
-  PERKS: [
-    P.ChangeNickname, P.AttachFiles, P.EmbedLinks, P.UseExternalEmojis, P.UseExternalStickers,
-  ],
-  VERIFIED_GIRLS: [
+    P.ManageEvents, P.MoveMembers, P.MuteMembers,
     P.ChangeNickname, P.AttachFiles, P.EmbedLinks,
   ],
+  PERK: [
+    P.ChangeNickname, P.AttachFiles, P.EmbedLinks,
+    P.UseExternalEmojis, P.UseExternalStickers,
+  ],
+  VERIFIED: [P.ChangeNickname, P.AttachFiles, P.EmbedLinks],
   COSMETIC: [],
 };
 
-const ROLES = [
-  // ⭐ SERVER TOP ROLES
-  { name: 'SABKA MALIK 1', color: '#FF8C00', hoist: true, permissions: PERMS.ADMIN_ALL },
-  { name: 'OWNER', color: '#FFFFFF', hoist: true, permissions: PERMS.ADMIN_ALL },
-  { name: 'MASTERMIND', color: '#5865F2', hoist: true, permissions: PERMS.ADMIN_ALL },
-  { name: 'HEAD MANAGEMENT', color: '#E11D48', hoist: true, permissions: PERMS.HEAD_MANAGEMENT },
-  { name: 'MANAGEMENT', color: '#4C1D95', hoist: true, permissions: PERMS.MANAGEMENT },
-  { name: 'DEVELOPER', color: '#6366F1', hoist: true, permissions: PERMS.DEVELOPER },
-
-  // ⭐ SERVER STAFF ROLES
-  { name: 'HEAD ADMIN', color: '#7C3AED', hoist: true, permissions: PERMS.HEAD_ADMIN },
-  { name: 'ADMIN', color: '#5865F2', hoist: true, permissions: PERMS.ADMIN },
-  { name: 'SUPERIOR', color: '#FDE68A', hoist: true, permissions: PERMS.SUPERIOR },
-  { name: 'HEAD BOY', color: '#F43F5E', hoist: true, permissions: PERMS.MOD },
-  { name: 'HEAD GIRL', color: '#EC4899', hoist: true, permissions: PERMS.MOD },
-  { name: 'MOD', color: '#FACC15', hoist: true, permissions: PERMS.MOD },
-  { name: 'GIRL MOD', color: '#DB2777', hoist: true, permissions: PERMS.MOD },
-  { name: 'VC MOD', color: '#06B6D4', hoist: true, permissions: PERMS.VC_MOD },
-  { name: 'LEAD CREW', color: '#22C55E', hoist: true, permissions: PERMS.LEAD_CREW },
-  { name: 'GIRL LEAD CREW', color: '#F43F5E', hoist: true, permissions: PERMS.LEAD_CREW },
-  { name: 'CREW', color: '#3B82F6', hoist: true, permissions: PERMS.CREW },
-  { name: 'GIRL CREW', color: '#D946EF', hoist: true, permissions: PERMS.CREW },
-  { name: 'TRIAL CREW', color: '#FB7185', hoist: true, permissions: PERMS.HELPER },
-  { name: 'HELPER', color: '#A855F7', hoist: true, permissions: PERMS.HELPER },
-
-  // ⭐ SERVER OTHER ROLES
-  { name: "The Close One's", color: '#FACC15', hoist: true, permissions: PERMS.PERKS },
-  { name: 'VIP', color: '#1F2937', hoist: true, permissions: PERMS.PERKS },
-  { name: 'Special Guest', color: '#4ADE80', hoist: true, permissions: PERMS.PERKS },
-  { name: "YOUTUBE CREATOR'S", color: '#FF0000', hoist: true, permissions: PERMS.PERKS },
-  { name: "INSTA CREATOR'S", color: '#F472B6', hoist: true, permissions: PERMS.PERKS },
-  { name: 'Event Host', color: '#EC4899', hoist: true, permissions: PERMS.EVENT_HOST },
-  { name: 'ARTIST', color: '#A855F7', hoist: true, permissions: PERMS.PERKS },
-  { name: 'FOREIGNER', color: '#38BDF8', hoist: false, permissions: PERMS.COSMETIC },
-  { name: 'MARATHA', color: '#F97316', hoist: false, permissions: PERMS.COSMETIC },
-  { name: 'HOMIES', color: '#7F1D1D', hoist: true, permissions: PERMS.PERKS },
-  { name: "OG's", color: '#E5E7EB', hoist: true, permissions: PERMS.PERKS },
-  { name: "Active Member's", color: '#22D3EE', hoist: false, permissions: PERMS.PERKS },
-
-  // ⭐ SERVER GIRLS ROLES
-  { name: 'HAWTIES', color: '#E11D48', hoist: false, permissions: PERMS.VERIFIED_GIRLS },
-  { name: '𝓥𝓮𝓻𝓲𝓯𝓲𝓮𝓭 𝓒𝓾𝓽𝓲𝓮𝓼', color: '#F472B6', hoist: false, permissions: PERMS.VERIFIED_GIRLS },
+// Ordered top-to-bottom in hierarchy
+const ROLES_CONFIG = [
+  { name: 'SABKA MALIK 1', color: '#FF8C00', hoist: true, perms: PERM_SETS.ADMIN, tier: 'owner' },
+  { name: 'OWNER', color: '#FFFFFF', hoist: true, perms: PERM_SETS.ADMIN, tier: 'owner' },
+  { name: 'MASTERMIND', color: '#5865F2', hoist: true, perms: PERM_SETS.ADMIN, tier: 'owner' },
+  { name: 'HEAD MANAGEMENT', color: '#E11D48', hoist: true, perms: PERM_SETS.HEAD_MGMT, tier: 'staff' },
+  { name: 'MANAGEMENT', color: '#4C1D95', hoist: true, perms: PERM_SETS.MGMT, tier: 'staff' },
+  { name: 'DEVELOPER', color: '#6366F1', hoist: true, perms: PERM_SETS.DEV, tier: 'staff' },
+  { name: 'HEAD ADMIN', color: '#7C3AED', hoist: true, perms: PERM_SETS.HEAD_ADMIN, tier: 'staff' },
+  { name: 'ADMIN', color: '#5865F2', hoist: true, perms: PERM_SETS.STAFF_ADMIN, tier: 'staff' },
+  { name: 'SUPERIOR', color: '#FDE68A', hoist: true, perms: PERM_SETS.SUPERIOR, tier: 'staff' },
+  { name: 'HEAD BOY', color: '#F43F5E', hoist: true, perms: PERM_SETS.MOD, tier: 'staff' },
+  { name: 'HEAD GIRL', color: '#EC4899', hoist: true, perms: PERM_SETS.MOD, tier: 'staff' },
+  { name: 'MOD', color: '#FACC15', hoist: true, perms: PERM_SETS.MOD, tier: 'staff' },
+  { name: 'GIRL MOD', color: '#DB2777', hoist: true, perms: PERM_SETS.MOD, tier: 'staff' },
+  { name: 'VC MOD', color: '#14B8A6', hoist: true, perms: PERM_SETS.VC_MOD, tier: 'staff' },
+  { name: 'LEAD CREW', color: '#22C55E', hoist: true, perms: PERM_SETS.LEAD_CREW, tier: 'staff' },
+  { name: 'GIRL LEAD CREW', color: '#F43F5E', hoist: true, perms: PERM_SETS.LEAD_CREW, tier: 'staff' },
+  { name: 'CREW', color: '#3B82F6', hoist: true, perms: PERM_SETS.CREW, tier: 'staff' },
+  { name: 'GIRL CREW', color: '#D946EF', hoist: true, perms: PERM_SETS.CREW, tier: 'staff' },
+  { name: 'TRIAL CREW', color: '#FB7185', hoist: true, perms: PERM_SETS.HELPER, tier: 'staff' },
+  { name: 'HELPER', color: '#A855F7', hoist: true, perms: PERM_SETS.HELPER, tier: 'staff' },
+  { name: "The Close One's", color: '#FACC15', hoist: true, perms: PERM_SETS.PERK, tier: 'vip' },
+  { name: 'VIP', color: '#1F2937', hoist: true, perms: PERM_SETS.PERK, tier: 'vip' },
+  { name: 'Special Guest', color: '#4ADE80', hoist: true, perms: PERM_SETS.PERK, tier: 'vip' },
+  { name: "YOUTUBE CREATOR'S", color: '#FF0000', hoist: true, perms: PERM_SETS.PERK, tier: 'vip' },
+  { name: "INSTA CREATOR'S", color: '#F472B6', hoist: true, perms: PERM_SETS.PERK, tier: 'vip' },
+  { name: 'Event Host', color: '#EC4899', hoist: true, perms: PERM_SETS.EVENT_HOST, tier: 'vip' },
+  { name: 'ARTIST', color: '#A855F7', hoist: true, perms: PERM_SETS.PERK, tier: 'member' },
+  { name: 'FOREIGNER', color: '#38BDF8', hoist: false, perms: PERM_SETS.COSMETIC, tier: 'member' },
+  { name: 'MARATHA', color: '#F97316', hoist: false, perms: PERM_SETS.COSMETIC, tier: 'member' },
+  { name: 'HOMIES', color: '#7F1D1D', hoist: true, perms: PERM_SETS.PERK, tier: 'vip' },
+  { name: "OG's", color: '#E5E7EB', hoist: true, perms: PERM_SETS.PERK, tier: 'member' },
+  { name: "Active Member's", color: '#22D3EE', hoist: false, perms: PERM_SETS.PERK, tier: 'member' },
+  { name: 'HAWTIES', color: '#E11D48', hoist: false, perms: PERM_SETS.VERIFIED, tier: 'member' },
+  { name: '𝓥𝓮𝓻𝓲𝓯𝓲𝓮𝓭 𝓒𝓾𝓽𝓲𝓮𝓼', color: '#F472B6', hoist: false, perms: PERM_SETS.VERIFIED, tier: 'member' },
 ];
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+// ============================================================================
+// 5. SERVER CHANNEL BLUEPRINT (MATCHING UPLOADED VIDEO LAYOUT & TEXT STYLE)
+// ============================================================================
+function buildServerBlueprint(ownerLabel = 'OWNER') {
+  const cleanOwner = ownerLabel.trim().toUpperCase();
+  const titleOwner =
+    cleanOwner.charAt(0).toUpperCase() + cleanOwner.slice(1).toLowerCase();
 
-function mentionRole(guild, name) {
-  const role = guild.roles.cache.find((r) => r.name === name);
-  return role ? `<@&${role.id}>` : `**@${name}**`;
+  return [
+    {
+      name: 'GATEWAY',
+      access: 'readonly',
+      channels: [
+        { emoji: '📣', name: 'Announcement', type: 'announcement' },
+        { emoji: '👑', name: 'About-Owner', type: 'text' },
+        { emoji: '📝', name: 'Rules', type: 'text' },
+        { emoji: '🥷', name: 'Welcome', type: 'text' },
+      ],
+    },
+    {
+      name: 'NOTIFY',
+      access: 'readonly',
+      channels: [
+        { emoji: '📢', name: 'Yt-Updates', type: 'announcement' },
+        { emoji: '📌', name: 'Kick-Alerts', type: 'announcement' },
+        { emoji: '🎁', name: 'Giveaway', type: 'text' },
+        { emoji: '🏦', name: 'Donations', type: 'text', privateStaff: true },
+        { emoji: '💎', name: 'Boosters', type: 'text' },
+        { emoji: '🎂', name: 'Birthdays', type: 'text' },
+      ],
+    },
+    {
+      name: 'CHIT CHAT',
+      access: 'public',
+      channels: [
+        { emoji: '💬', name: 'General-Chat', type: 'text' },
+        { emoji: '📸', name: 'Media', type: 'text' },
+        { emoji: '🏅', name: 'Level-Up', type: 'text' },
+        { emoji: '🍨', name: 'Bot-Commands', type: 'text' },
+      ],
+    },
+    {
+      name: 'MEMBERS AREA',
+      access: 'members',
+      channels: [
+        { emoji: '💬', name: 'Members-Chat-Yt', type: 'text' },
+        { emoji: '🔒', name: "Member's Only Private Channel", type: 'voice' },
+      ],
+    },
+    {
+      name: `${cleanOwner} PVT`,
+      ornate: true,
+      access: 'owner',
+      channels: [
+        { emoji: '🔊', name: 'Friends VC', type: 'voice', styleMode: 'ornate-bold' },
+        { emoji: '🔊', name: `${titleOwner} Live`, type: 'voice', styleMode: 'ornate-italic' },
+        { emoji: '🔒', name: 'PRIVATE VC', type: 'voice' },
+      ],
+    },
+    {
+      name: 'PRIVATE ZONE',
+      access: 'public',
+      channels: [
+        { emoji: '💬', name: 'General VC', type: 'voice', userLimit: 69 },
+        { emoji: '🎮', name: 'Gaming VC', type: 'voice', userLimit: 69 },
+        { emoji: '🎧', name: 'Solo VC', type: 'voice', userLimit: 1 },
+        { emoji: '🎧', name: 'Duo', type: 'voice', userLimit: 2 },
+        { emoji: '🎧', name: 'Duo 2', type: 'voice', userLimit: 2 },
+        { emoji: '🎧', name: 'Trio', type: 'voice', userLimit: 3 },
+        { emoji: '🎧', name: 'Trio 2', type: 'voice', userLimit: 3 },
+        { emoji: '🎧', name: 'Squad', type: 'voice', userLimit: 4 },
+        { emoji: '🎧', name: 'Squad 2', type: 'voice', userLimit: 4 },
+        { emoji: '🎧', name: 'PENTA VC', type: 'voice', userLimit: 5 },
+        { emoji: '➕', name: 'Join To Create', type: 'voice', isJtc: true },
+      ],
+    },
+    {
+      name: 'MUSIC-ZONE',
+      access: 'public',
+      channels: [
+        { emoji: '🎶', name: 'Music-Cmnd', type: 'text' },
+        { emoji: '🎶', name: 'BellA (/)', type: 'voice' },
+        { emoji: '🎶', name: 'Argo (,)', type: 'voice' },
+      ],
+    },
+    {
+      name: 'CHILL ZONE',
+      access: 'public',
+      channels: [
+        { emoji: '📕', name: 'AFK', type: 'voice', isAfk: true },
+        { emoji: '🎬', name: 'Movies', type: 'voice' },
+      ],
+    },
+    {
+      name: 'GAMES',
+      access: 'public',
+      channels: [
+        { emoji: '🎰', name: 'Casino', type: 'text' },
+        { emoji: '🪙', name: 'Owo', type: 'text' },
+      ],
+    },
+    {
+      name: 'STAFF AREA',
+      access: 'staff',
+      channels: [
+        { emoji: '🏝️', name: 'Staff-Announcement', type: 'text' },
+        { emoji: '🏝️', name: 'Staff-Chat', type: 'text' },
+        { emoji: '🏝️', name: 'STAFF VC', type: 'voice', userLimit: 15 },
+      ],
+    },
+    {
+      name: 'LOGS',
+      access: 'staff',
+      channels: [
+        { emoji: '✦', name: 'Modlogs', type: 'text' },
+        { emoji: '✦', name: 'Setup', type: 'text' },
+        { emoji: '✦', name: 'Prismo-Logs', type: 'text' },
+        { emoji: '✦', name: 'Moderator-Only', type: 'text' },
+        { emoji: '✦', name: 'Automod-Logs', type: 'text' },
+      ],
+    },
+  ];
 }
+
+// ============================================================================
+// 6. CORE SETUP FUNCTIONS
+// ============================================================================
 
 async function runSetupRoles(guild) {
+  await guild.roles.fetch();
   let created = 0;
   let skipped = 0;
-  const failed = [];
+  const createdOrFound = [];
 
-  for (const def of [...ROLES].reverse()) {
-    const existing = guild.roles.cache.find((r) => r.name === def.name);
+  // Create from bottom to top so role hierarchy stacks cleanly
+  const reversed = [...ROLES_CONFIG].reverse();
+  for (const cfg of reversed) {
+    const existing = guild.roles.cache.find(
+      (r) => r.name.toLowerCase() === cfg.name.toLowerCase()
+    );
     if (existing) {
-      skipped += 1;
+      skipped++;
+      createdOrFound.push(existing);
       continue;
     }
     try {
-      await guild.roles.create({
-        name: def.name,
-        color: def.color,
-        hoist: def.hoist,
-        permissions: def.permissions,
-        mentionable: false,
-        reason: 'Role setup via !setup-roles',
+      const role = await guild.roles.create({
+        name: cfg.name,
+        color: cfg.color,
+        hoist: cfg.hoist,
+        permissions: cfg.perms,
+        reason: 'Dhayre Setup Bot - Automatic Role Setup',
       });
-      created += 1;
-      await sleep(350);
+      created++;
+      createdOrFound.push(role);
+      await delay(350);
     } catch (err) {
-      failed.push(`${def.name} (${err.message})`);
+      console.error(`Failed creating role ${cfg.name}:`, err.message);
     }
   }
-  return { created, skipped, failed };
+
+  return { created, skipped, total: ROLES_CONFIG.length };
 }
 
-async function runStyleChannels(guild, formatter) {
-  let renamed = 0;
+function buildPermissionOverwrites(guild, access) {
+  const everyoneId = guild.roles.everyone.id;
+  const botId = guild.members.me?.id;
+
+  const findRoleIdsByTiers = (tiers) => {
+    const targetNames = new Set(
+      ROLES_CONFIG.filter((r) => tiers.includes(r.tier)).map((r) => r.name.toLowerCase())
+    );
+    return guild.roles.cache
+      .filter((r) => targetNames.has(r.name.toLowerCase()))
+      .map((r) => r.id);
+  };
+
+  const overwrites = [];
+
+  if (access === 'readonly') {
+    overwrites.push({
+      id: everyoneId,
+      allow: [P.ViewChannel, P.ReadMessageHistory, P.AddReactions],
+      deny: [P.SendMessages, P.CreatePublicThreads, P.CreatePrivateThreads],
+    });
+    for (const rid of findRoleIdsByTiers(['owner', 'staff'])) {
+      overwrites.push({ id: rid, allow: [P.ViewChannel, P.SendMessages] });
+    }
+  } else if (access === 'staff') {
+    overwrites.push({ id: everyoneId, deny: [P.ViewChannel] });
+    for (const rid of findRoleIdsByTiers(['owner', 'staff'])) {
+      overwrites.push({
+        id: rid,
+        allow: [P.ViewChannel, P.SendMessages, P.Connect, P.Speak],
+      });
+    }
+  } else if (access === 'members') {
+    overwrites.push({ id: everyoneId, deny: [P.ViewChannel] });
+    for (const rid of findRoleIdsByTiers(['owner', 'staff', 'vip'])) {
+      overwrites.push({
+        id: rid,
+        allow: [P.ViewChannel, P.SendMessages, P.Connect, P.Speak],
+      });
+    }
+  } else if (access === 'owner') {
+    overwrites.push({ id: everyoneId, deny: [P.ViewChannel] });
+    for (const rid of findRoleIdsByTiers(['owner'])) {
+      overwrites.push({
+        id: rid,
+        allow: [P.ViewChannel, P.SendMessages, P.Connect, P.Speak],
+      });
+    }
+    const closeOnes = guild.roles.cache.find(
+      (r) => r.name.toLowerCase() === "the close one's"
+    );
+    if (closeOnes) {
+      overwrites.push({
+        id: closeOnes.id,
+        allow: [P.ViewChannel, P.Connect, P.Speak],
+      });
+    }
+  }
+
+  if (botId && overwrites.length > 0) {
+    overwrites.push({
+      id: botId,
+      allow: [P.ViewChannel, P.SendMessages, P.ManageChannels, P.Connect, P.MoveMembers],
+    });
+  }
+
+  return overwrites;
+}
+
+async function runSetupChannels(guild, ownerLabel = 'OWNER') {
+  await guild.roles.fetch();
+  await guild.channels.fetch();
+
+  const isCommunity = guild.features.includes('COMMUNITY');
+  const blueprint = buildServerBlueprint(ownerLabel);
+
+  let categoriesCreated = 0;
+  let channelsCreated = 0;
   let skipped = 0;
-  const failed = [];
 
-  const channels = await guild.channels.fetch();
-  for (const [, channel] of channels) {
-    if (!channel || channel.isThread()) continue;
-    if (tempVoiceChannels.has(channel.id)) {
-      skipped += 1;
-      continue;
-    }
-    const newName = formatter(channel);
-    if (channel.name === newName) {
-      skipped += 1;
-      continue;
-    }
-    try {
-      await channel.setName(newName, 'Channel font styling');
-      renamed += 1;
-      await sleep(800);
-    } catch (err) {
-      failed.push(`${channel.name} (${err.message})`);
-    }
-  }
-  return { renamed, skipped, failed };
-}
+  for (const catSpec of blueprint) {
+    const formattedCatName = formatCategoryName(catSpec.name, Boolean(catSpec.ornate));
+    const catKey = canonicalKey(catSpec.name);
 
-// ---------------------------------------------------------------------------
-// Live Join-to-Create Handler (Pvt Generator & Create VC)
-// ---------------------------------------------------------------------------
-client.on('voiceStateUpdate', async (oldState, newState) => {
-  try {
-    if (newState.channel && newState.member) {
-      const baseName = extractLeadingEmojiAndBase(newState.channel.name).base.toLowerCase();
-      const isPvt = baseName === 'pvt generator';
-      const isCreate = baseName === 'create vc';
+    let category = guild.channels.cache.find(
+      (c) => c.type === ChannelType.GuildCategory && canonicalKey(c.name) === catKey
+    );
 
-      if (isPvt || isCreate) {
-        const guild = newState.guild;
-        const member = newState.member;
-        const displayName = member.displayName;
-
-        const overwrites = isPvt
-          ? [
-              { id: guild.roles.everyone.id, deny: [P.Connect] },
-              {
-                id: member.id,
-                allow: [P.Connect, P.ManageChannels, P.MoveMembers, P.MuteMembers],
-              },
-            ]
-          : [
-              {
-                id: member.id,
-                allow: [P.ManageChannels, P.MoveMembers, P.MuteMembers],
-              },
-            ];
-
-        const vcName = isPvt
-          ? `🔒・${displayName}'s VC`
-          : `🔊・${displayName}'s VC`;
-
-        const tempVc = await guild.channels.create({
-          name: vcName,
-          type: ChannelType.GuildVoice,
-          parent: newState.channel.parentId,
-          permissionOverwrites: overwrites,
-          reason: `Temp VC created by ${member.user.tag}`,
+    if (!category) {
+      try {
+        category = await guild.channels.create({
+          name: formattedCatName,
+          type: ChannelType.GuildCategory,
+          permissionOverwrites: buildPermissionOverwrites(guild, catSpec.access),
+          reason: 'Dhayre Setup Bot - Category Setup',
         });
-
-        tempVoiceChannels.add(tempVc.id);
-        await member.voice.setChannel(tempVc).catch(() => {});
+        categoriesCreated++;
+        await delay(400);
+      } catch (err) {
+        console.error(`Failed creating category ${catSpec.name}:`, err.message);
+        continue;
+      }
+    } else {
+      skipped++;
+      if (category.name !== formattedCatName) {
+        await category.setName(formattedCatName).catch(() => {});
+        await delay(350);
       }
     }
 
+    for (const chSpec of catSpec.channels) {
+      const formattedChName = formatChannelName(
+        chSpec.emoji,
+        chSpec.name,
+        chSpec.styleMode || 'italic'
+      );
+      const chKey = canonicalKey(chSpec.name);
+      const discordType =
+        chSpec.type === 'voice'
+          ? ChannelType.GuildVoice
+          : chSpec.type === 'announcement' && isCommunity
+            ? ChannelType.GuildAnnouncement
+            : ChannelType.GuildText;
+
+      const existing = guild.channels.cache.find(
+        (c) =>
+          c.parentId === category.id &&
+          canonicalKey(c.name) === chKey &&
+          ((chSpec.type === 'voice') === (c.type === ChannelType.GuildVoice))
+      );
+
+      if (existing) {
+        skipped++;
+        if (existing.name !== formattedChName) {
+          await existing.setName(formattedChName).catch(() => {});
+          await delay(350);
+        }
+        continue;
+      }
+
+      try {
+        const createOpts = {
+          name: formattedChName,
+          type: discordType,
+          parent: category.id,
+          reason: 'Dhayre Setup Bot - Channel Setup',
+        };
+
+        if (chSpec.userLimit) {
+          createOpts.userLimit = chSpec.userLimit;
+        }
+
+        if (chSpec.privateStaff) {
+          createOpts.permissionOverwrites = buildPermissionOverwrites(guild, 'staff');
+        } else if (chSpec.isAfk) {
+          createOpts.permissionOverwrites = [
+            {
+              id: guild.roles.everyone.id,
+              allow: [P.ViewChannel, P.Connect],
+              deny: [P.Speak, P.Stream, P.UseVAD],
+            },
+          ];
+        }
+
+        const createdCh = await guild.channels.create(createOpts);
+        channelsCreated++;
+
+        if (chSpec.isAfk) {
+          await guild.setAFKChannel(createdCh.id).catch(() => {});
+          await guild.setAFKTimeout(300).catch(() => {});
+        }
+
+        await delay(400);
+      } catch (err) {
+        console.error(`Failed creating channel ${chSpec.name}:`, err.message);
+      }
+    }
+  }
+
+  return { categoriesCreated, channelsCreated, skipped };
+}
+
+async function runStyleChannels(guild) {
+  await guild.channels.fetch();
+  let renamed = 0;
+  let skipped = 0;
+  let failed = 0;
+
+  for (const [, channel] of guild.channels.cache) {
     if (
-      oldState.channel &&
-      tempVoiceChannels.has(oldState.channel.id) &&
-      oldState.channel.members.size === 0
+      channel.type !== ChannelType.GuildCategory &&
+      channel.type !== ChannelType.GuildText &&
+      channel.type !== ChannelType.GuildVoice &&
+      channel.type !== ChannelType.GuildAnnouncement &&
+      channel.type !== ChannelType.GuildStageVoice
     ) {
-      tempVoiceChannels.delete(oldState.channel.id);
-      await oldState.channel.delete('Temporary VC is empty').catch(() => {});
+      continue;
+    }
+
+    const plain = stripToPlain(channel.name);
+    const key = canonicalKey(channel.name);
+
+    if (!plain || PROTECTED_CHANNEL_KEYS.has(key)) {
+      skipped++;
+      continue;
+    }
+
+    let targetName;
+    if (channel.type === ChannelType.GuildCategory) {
+      targetName = formatCategoryName(plain, /\bPVT\b/i.test(plain));
+    } else {
+      const isText =
+        channel.type === ChannelType.GuildText ||
+        channel.type === ChannelType.GuildAnnouncement;
+      const emoji = extractLeadingEmoji(channel.name) || pickEmojiForChannel(plain, channel.type);
+      const cleanTitle = toTitleCasePreservingAcronyms(plain, isText);
+
+      // Keep ornate flourish style on Friends VC and Live VC inside PVT categories
+      const parentPlain = channel.parent ? stripToPlain(channel.parent.name) : '';
+      if (/\bPVT\b/i.test(parentPlain) && /friends\s*vc/i.test(plain)) {
+        targetName = formatChannelName('🔊', 'Friends VC', 'ornate-bold');
+      } else if (/\bPVT\b/i.test(parentPlain) && /\blive\b/i.test(plain)) {
+        targetName = formatChannelName('🔊', cleanTitle, 'ornate-italic');
+      } else {
+        targetName = formatChannelName(emoji, cleanTitle, 'italic');
+      }
+    }
+
+    if (channel.name === targetName) {
+      skipped++;
+      continue;
+    }
+
+    try {
+      await channel.setName(targetName, 'Dhayre Setup Bot - Channel Styling');
+      renamed++;
+      await delay(500);
+    } catch (err) {
+      failed++;
+      console.error(`Could not rename ${channel.name}:`, err.message);
+    }
+  }
+
+  return { renamed, skipped, failed };
+}
+
+// ============================================================================
+// 7. ROLE INFO POSTER (DHAYRE BRANDED, AUTO-CHUNKED UNDER 2000 CHARS)
+// ============================================================================
+const ROLE_INFO_BLOCKS = [
+  `## 👑 **SERVER ROLE INFORMATION — DHAYRE COMMUNITY**\n\n` +
+    `🔸 **SABKA MALIK 1** — Exclusive top role reserved for **Dhayre**.\n` +
+    `🔸 **OWNER** — Server Owners & core founders of **Dhayre**.\n` +
+    `🔸 **MASTERMIND** — Core strategist & co-lead with full admin control.\n` +
+    `🔸 **HEAD MANAGEMENT** — Leads server management, staff structure & events.\n` +
+    `🔸 **MANAGEMENT** — Oversees staff operations, roles & community events.\n` +
+    `🔸 **DEVELOPER** — Bot, automation & technical setup team.\n` +
+    `🔸 **HEAD ADMIN** — Senior administrators managing channels & moderation.\n` +
+    `🔸 **ADMIN** — Server administrators handling escalations & safety.\n` +
+    `🔸 **SUPERIOR** — Senior moderation authority across text & voice.`,
+
+  `### 🛡️ **MODERATION & CREW**\n` +
+    `🔹 **HEAD BOY / HEAD GIRL** — Leads the moderation & crew teams.\n` +
+    `🔹 **MOD / GIRL MOD** — Moderates chats, handles timeouts, kicks & reports.\n` +
+    `🔹 **VC MOD** — Dedicated voice channel moderators keeping VCs clean & fun.\n` +
+    `🔹 **LEAD CREW / GIRL LEAD CREW** — Senior crew guiding helpers & daily chat.\n` +
+    `🔹 **CREW / GIRL CREW** — Active community crew assisting members.\n` +
+    `🔹 **TRIAL CREW** — Newly inducted crew members on trial.\n` +
+    `🔹 **HELPER** — Friendly community helpers answering member questions.`,
+
+  `### 🌟 **VIP, CREATORS & COMMUNITY ROLES**\n` +
+    `✨ **The Close One's** — Closest friends & inner circle of **Dhayre**.\n` +
+    `✨ **VIP** — Special supporters & VIP community members.\n` +
+    `✨ **Special Guest** — Invited creators, streamers & special guests.\n` +
+    `✨ **YOUTUBE CREATOR'S / INSTA CREATOR'S** — Verified content creators.\n` +
+    `✨ **Event Host** — Hosts tournaments, customs & community events.\n` +
+    `✨ **ARTIST** — Designers, editors & creative artists.\n` +
+    `✨ **HOMIES** — Trusted long-time friends of **Dhayre**.\n` +
+    `✨ **OG's** — Original day-one members of the server.\n` +
+    `✨ **Active Member's** — Most active supporters in **Dhayre**'s server.\n` +
+    `✨ **FOREIGNER / MARATHA** — Special community identity badges.\n` +
+    `✨ **HAWTIES** — Voice-verified female members.\n` +
+    `✨ **𝓥𝓮𝓻𝓲𝓯𝓲𝓮𝓭 𝓒𝓾𝓽𝓲𝓮𝓼** — Face-verified female members.`,
+];
+
+// ============================================================================
+// 8. LIVE JOIN-TO-CREATE VOICE CHANNEL HANDLER
+// ============================================================================
+client.on('voiceStateUpdate', async (oldState, newState) => {
+  try {
+    // 1) User joined a Join-To-Create trigger VC
+    if (newState.channel && newState.channelId !== oldState.channelId) {
+      const key = canonicalKey(newState.channel.name);
+      if (key === 'jointocreate' || key === 'createvc' || key === 'pvtgenerator') {
+        const guild = newState.guild;
+        const member = newState.member;
+        const isPrivate = key === 'pvtgenerator';
+        const displayName = member.displayName.slice(0, 20);
+        const tempName = formatChannelName(isPrivate ? '🔒' : '🔊', `${displayName}'s VC`, 'italic');
+
+        const overwrites = [
+          {
+            id: member.id,
+            allow: [P.ViewChannel, P.Connect, P.Speak, P.ManageChannels, P.MoveMembers],
+          },
+        ];
+        if (isPrivate) {
+          overwrites.push({
+            id: guild.roles.everyone.id,
+            deny: [P.Connect],
+          });
+        }
+
+        const tempChannel = await guild.channels.create({
+          name: tempName,
+          type: ChannelType.GuildVoice,
+          parent: newState.channel.parentId,
+          permissionOverwrites: overwrites,
+          reason: 'Join To Create temporary VC',
+        });
+
+        tempVoiceChannels.add(tempChannel.id);
+        await member.voice.setChannel(tempChannel).catch(() => {});
+      }
+    }
+
+    // 2) Clean up empty temporary VCs
+    if (oldState.channel && tempVoiceChannels.has(oldState.channelId)) {
+      if (oldState.channel.members.size === 0) {
+        tempVoiceChannels.delete(oldState.channelId);
+        await oldState.channel.delete('Temporary VC empty').catch(() => {});
+      }
     }
   } catch (err) {
-    console.error('voiceStateUpdate error:', err.message);
+    console.error('Join-To-Create error:', err.message);
   }
 });
 
-client.once('ready', () => {
-  console.log(`Logged in as ${client.user.tag}`);
-});
-
+// ============================================================================
+// 9. COMMAND ROUTER (SERVER OWNER OR ADMINISTRATOR)
+// ============================================================================
 client.on('messageCreate', async (message) => {
   if (message.author.bot || !message.guild) return;
+  if (!message.content.startsWith('!')) return;
 
-  const cmd = message.content.trim().toLowerCase();
-  const validCmds = [
+  const args = message.content.trim().split(/\s+/);
+  const cmd = args.shift().toLowerCase();
+
+  const validCommands = new Set([
     '!setup-all',
     '!setup-roles',
-    '!setup-vc',
+    '!setup-channels',
     '!style-channels',
-    '!style-serif',
     '!post-role-info',
-  ];
-  if (!validCmds.includes(cmd)) return;
+    '!help-setup',
+  ]);
+  if (!validCommands.has(cmd)) return;
 
-  const isAllowed =
+  const isAuthorized =
     message.author.id === message.guild.ownerId ||
     message.member?.permissions.has(P.Administrator);
 
-  if (!isAllowed) {
-    return message.reply('Only the **Server Owner** or an **Administrator** can run this command.');
+  if (!isAuthorized) {
+    return message.reply('❌ Only the **Server Owner** or an **Administrator** can run setup commands.');
   }
 
-  const guild = message.guild;
-  const botMember = guild.members.me;
+  const ownerLabel = args.join(' ').trim() || 'OWNER';
 
-  if (cmd !== '!post-role-info' && !botMember.permissions.has(P.Administrator)) {
-    return message.reply(
-      'Give this bot **Administrator** permission and drag its role to the top of **Server Settings → Roles**, then run the command again.'
-    );
+  if (cmd === '!help-setup') {
+    const embed = new EmbedBuilder()
+      .setColor(0x5865f2)
+      .setTitle('⚙️ Dhayre Server Setup Bot — Commands')
+      .setDescription(
+        [
+          '`!setup-all [Name]` — Full new-server setup: creates all **34 roles**, all **11 categories & 39 channels** in the exact video style, sets permissions/VC limits/AFK/Join-To-Create, and styles any existing channels.',
+          '`!setup-roles` — Creates all 34 roles (skips existing ones).',
+          '`!setup-channels [Name]` — Creates all categories & channels in the exact video style (skips existing ones).',
+          '`!style-channels` — Restyles all existing categories & channels into the exact video text style.',
+          '`!post-role-info` — Posts the Dhayre role info guide in this channel.',
+          '',
+          '*Tip: Pass a name like `!setup-all Dhayre` to customize the `OWNER PVT` & `Owner Live` channels!*',
+        ].join('\n')
+      );
+    return message.reply({ embeds: [embed] });
   }
 
   if (cmd === '!setup-roles') {
-    const status = await message.reply(
-      `Creating **${ROLES.length} roles** in **${guild.name}**... (~15s)`
-    );
-    const { created, skipped, failed } = await runSetupRoles(guild);
+    const status = await message.reply('⏳ Setting up all **34 roles**... (skipping existing ones)');
+    const res = await runSetupRoles(message.guild);
     return status.edit(
-      [
-        `Roles done! **${created}** created, **${skipped}** already existed.`,
-        failed.length ? `Failed (${failed.length}): ${failed.join(', ')}` : '',
-      ]
-        .filter(Boolean)
-        .join('\n')
+      `✅ **Roles Ready!** Created: **${res.created}** | Skipped (already existed): **${res.skipped}**`
     );
   }
 
-  if (cmd === '!setup-vc') {
+  if (cmd === '!setup-channels') {
     const status = await message.reply(
-      `Setting up Voice channels in **${guild.name}** (skipping existing ones)...`
+      `⏳ Setting up all categories & channels with **${ownerLabel.toUpperCase()} PVT** styling...`
     );
-    const { categoryCreated, created, skipped, failed } = await runSetupVoice(guild);
+    const res = await runSetupChannels(message.guild, ownerLabel);
     return status.edit(
-      [
-        `Voice setup done!`,
-        `• Category: ${categoryCreated ? '**VOICE** created' : 'already existed'}`,
-        `• Channels: **${created}** created, **${skipped}** skipped`,
-        failed.length ? `• Errors: ${failed.join(', ')}` : '',
-      ]
-        .filter(Boolean)
-        .join('\n')
+      `✅ **Channels Ready!** Categories created: **${res.categoriesCreated}** | Channels created: **${res.channelsCreated}** | Skipped: **${res.skipped}**`
     );
   }
 
-  if (cmd === '!style-channels' || cmd === '!style-serif') {
-    const formatter = cmd === '!style-serif' ? formatSerifName : formatNrzName;
-    const status = await message.reply(
-      `Styling all categories & channels in **${guild.name}** (Note: Discord limits channel renames to 2 per 10 mins per channel)...`
-    );
-    const { renamed, skipped, failed } = await runStyleChannels(guild, formatter);
+  if (cmd === '!style-channels') {
+    const status = await message.reply('⏳ Styling all categories & channels to match the video style...');
+    const res = await runStyleChannels(message.guild);
     return status.edit(
-      [
-        `Channels done! **${renamed}** styled, **${skipped}** already styled.`,
-        failed.length ? `Failed (${failed.length}): ${failed.join(', ')}` : '',
-      ]
-        .filter(Boolean)
-        .join('\n')
+      `✅ **Styling Done!** Renamed: **${res.renamed}** | Already matched/skipped: **${res.skipped}**` +
+        (res.failed > 0
+          ? ` | Rate-limited/failed: **${res.failed}** *(wait ~10 min for Discord's rename limit and run \`!style-channels\` again)*`
+          : '')
     );
   }
 
   if (cmd === '!setup-all') {
     const status = await message.reply(
-      `Setting up **${ROLES.length} roles**, Voice channels, and channel fonts in **${guild.name}**...`
+      `🚀 **Starting Full New-Server Setup...**\n1/3 Creating 34 roles...\n*(This takes ~35–45 seconds to respect Discord rate limits)*`
     );
-    const rRes = await runSetupRoles(guild);
-    const vRes = await runSetupVoice(guild);
-    const cRes = await runStyleChannels(guild, formatNrzName);
-    return status.edit(
-      [
-        `All done!`,
-        `• Roles: **${rRes.created}** created, **${rRes.skipped}** skipped`,
-        `• Voice channels: **${vRes.created}** created, **${vRes.skipped}** skipped`,
-        `• Channel styling: **${cRes.renamed}** styled, **${cRes.skipped}** skipped`,
-        rRes.failed.length ? `• Role errors: ${rRes.failed.join(', ')}` : '',
-        vRes.failed.length ? `• Voice errors: ${vRes.failed.join(', ')}` : '',
-        cRes.failed.length ? `• Style errors: ${cRes.failed.join(', ')}` : '',
-        'Next, run `!post-role-info` inside your role-info channel.',
-      ]
-        .filter(Boolean)
-        .join('\n')
-    );
+    const roleRes = await runSetupRoles(message.guild);
+
+    await status
+      .edit(
+        `🚀 **Full Server Setup**\n✅ 1/3 Roles: **${roleRes.created}** created, **${roleRes.skipped}** skipped\n⏳ 2/3 Creating categories & channels (**${ownerLabel.toUpperCase()} PVT**)...`
+      )
+      .catch(() => {});
+    const chRes = await runSetupChannels(message.guild, ownerLabel);
+
+    await status
+      .edit(
+        `🚀 **Full Server Setup**\n✅ 1/3 Roles: **${roleRes.created}** created, **${roleRes.skipped}** skipped\n✅ 2/3 Channels: **${chRes.categoriesCreated}** categories & **${chRes.channelsCreated}** channels created\n⏳ 3/3 Styling any remaining existing channels...`
+      )
+      .catch(() => {});
+    const styleRes = await runStyleChannels(message.guild);
+
+    return status
+      .edit(
+        [
+          '🎉 **Full Server Setup Complete!**',
+          `• **Roles:** ${roleRes.created} created, ${roleRes.skipped} skipped`,
+          `• **Categories & Channels:** ${chRes.categoriesCreated} categories, ${chRes.channelsCreated} channels created (${chRes.skipped} skipped)`,
+          `• **Existing Channels Styled:** ${styleRes.renamed} renamed, ${styleRes.skipped} skipped`,
+          '',
+          '👉 Next: Run `!post-role-info` inside your Rules/Info channel if you want the role list posted!',
+        ].join('\n')
+      )
+      .catch(() => {});
   }
 
   if (cmd === '!post-role-info') {
-    const r = (name) => mentionRole(guild, name);
-    const noPing = { parse: [] };
-
-    const msg1 = [
-      '## ☑️ Server All Role Information ☑️',
-      '### ⭐ SERVER TOP ROLES ➡️',
-      'Greetings, everyone. 🤍\nPlease review the information regarding the highest-ranking roles within our server.\n',
-      `⭐ ${r('SABKA MALIK 1')}`,
-      `» The ${r('SABKA MALIK 1')} role is the highest and most powerful position in the server. This role is permanently reserved for the one and only legendary **DHAYRE** and cannot be obtained by any other member.\n`,
-      `⭐ ${r('OWNER')}`,
-      `» The ${r('OWNER')} role is granted exclusively to individuals who own and oversee the management of the **Dhayre** server. They are responsible for major decisions and the overall direction of the community.\n`,
-      `⭐ ${r('MASTERMIND')}`,
-      `» The ${r('MASTERMIND')} role is reserved for the closest and most trusted individuals who work alongside the Owners and assist in managing and developing the server.\n`,
-      `⭐ ${r('HEAD MANAGEMENT')}`,
-      `» The ${r('HEAD MANAGEMENT')} role is assigned to the highest-level management team responsible for overseeing the entire management department, supervising Management members, coordinating major operations, and ensuring discipline, efficiency, and smooth functioning across the server. They act as the bridge between the Owners and the Management team.\n`,
-      `⭐ ${r('MANAGEMENT')}`,
-      `» The ${r('MANAGEMENT')} role is assigned to members responsible for supervising staff operations, ensuring discipline, and maintaining smooth server management.\n`,
-      `⭐ ${r('DEVELOPER')}`,
-      `» The ${r('DEVELOPER')} role is exclusively for individuals who develop, maintain, and improve the server's bots, systems, and technical infrastructure.`,
-    ].join('\n');
-
-    const msg2 = [
-      '### ⭐ SERVER STAFF ROLES ➡️',
-      'Please review the Staff Hierarchy of our server.\n',
-      `⭐ ${r('HEAD ADMIN')}`,
-      `⭐ ${r('ADMIN')}`,
-      `⭐ ${r('SUPERIOR')}`,
-      `⭐ ${r('HEAD BOY')}`,
-      `⭐ ${r('HEAD GIRL')}`,
-      `⭐ ${r('MOD')}`,
-      `⭐ ${r('GIRL MOD')}`,
-      `⭐ ${r('VC MOD')}`,
-      `⭐ ${r('LEAD CREW')}`,
-      `⭐ ${r('GIRL LEAD CREW')}`,
-      `⭐ ${r('CREW')}`,
-      `⭐ ${r('GIRL CREW')}`,
-      `⭐ ${r('TRIAL CREW')}`,
-      `⭐ ${r('HELPER')}`,
-    ].join('\n');
-
-    const msg3a = [
-      '### ⭐ SERVER OTHER ROLES ➡️',
-      'Greetings, everyone. 🤍\nPlease review the eligibility criteria for the special roles available within our server.\n',
-      `⭐ ${r("The Close One's")}`,
-      `↪ Eligibility for the The Close One's Role requires you to be one of the closest and most trusted persons of **Dhayre**.\n`,
-      `⭐ ${r('VIP')}`,
-      '↪ Eligibility for the VIP Role requires ownership of a Discord server with 20,000 or more members.\n',
-      `⭐ ${r('Special Guest')}`,
-      '↪ Eligibility for the Special Guest Role requires ownership of a Discord server with 10,000 or more members.\n',
-      `⭐ ${r("YOUTUBE CREATOR'S")}`,
-      '↪ The YouTube Creator Role is granted to users who possess a YouTube channel with a minimum of 100,000 subscribers.\n',
-      `⭐ ${r("INSTA CREATOR'S")}`,
-      '↪ The Instagram Creator Role is available to individuals who maintain an Instagram account with 100,000 or more followers.\n',
-      `⭐ ${r('Event Host')}`,
-      '↪ The Event Host Role is exclusively provided to members who actively host and manage events within the community.',
-    ].join('\n');
-
-    const msg3b = [
-      `⭐ ${r('ARTIST')}`,
-      '↪ The Artist Role is available to talented individuals such as musicians, singers, voice artists and other.\n',
-      `⭐ ${r('FOREIGNER')}`,
-      '↪ The Foreigner Role is available to members who are from countries outside of India.\n',
-      `⭐ ${r('MARATHA')}`,
-      '↪ The Maratha Role is reserved exclusively for members belonging to the Maratha community.\n',
-      `⭐ ${r('HOMIES')}`,
-      '↪ The Homies Role is granted to old friends, long-time supporters, and veteran members of the **Dhayre** community.\n',
-      `⭐ ${r("OG's")}`,
-      "↪ The OG's Role is reserved for dedicated and loyal members who respond to even a single ping, always stand by the server, and show consistent support whenever the community needs them.\n",
-      `⭐ ${r("Active Member's")}`,
-      "↪ The Active Member's Role is a normal community role that can be obtained by members who are consistently active and regularly engage in the **Dhayre** server.\n",
-      'If you meet the criteria for any of the above roles, kindly open a support ticket or contact the staff team for verification.',
-    ].join('\n');
-
-    const msg4 = [
-      '### ⭐ SERVER GIRLS ROLES ➡️',
-      '👑 **GIRLS ROLE** 👑',
-      "Hello Girls! 💕\nWe're excited to introduce special roles exclusively for girls in our Discord server!\n",
-      '**Available Roles & Criteria:**\n',
-      `🎀 ${r('HAWTIES')}`,
-      '» Criteria: Voice Verification',
-      '» *(if you are comfortable you privacy always our first priority)*\n',
-      `🎀 ${r('𝓥𝓮𝓻𝓲𝓯𝓲𝓮𝓭 𝓒𝓾𝓽𝓲𝓮𝓼')}`,
-      '» Criteria: Face Verification',
-      '» *(if you are comfortable you privacy always our first priority)*\n',
-      '⚠️ **Important Note:**\nVerification is completely optional. We are not pressuring anyone in any way. Only proceed if you are comfortable. Your privacy and comfort are our top priority.',
-    ].join('\n');
-
-    for (const content of [msg1, msg2, msg3a, msg3b, msg4]) {
-      await message.channel.send({ content, allowedMentions: noPing });
-      await sleep(300);
+    for (const block of ROLE_INFO_BLOCKS) {
+      await message.channel.send(block);
+      await delay(300);
     }
-    await message.delete().catch(() => {});
+    return;
   }
 });
 
-if (!process.env.DISCORD_TOKEN) {
-  console.error('Missing DISCORD_TOKEN environment variable!');
+// ============================================================================
+// 10. LOGIN
+// ============================================================================
+client.once('ready', () => {
+  console.log(`Logged in as ${client.user.tag} — ready in ${client.guilds.cache.size} server(s).`);
+});
+
+const token = process.env.DISCORD_TOKEN;
+if (!token) {
+  console.error('ERROR: DISCORD_TOKEN environment variable is not set.');
   process.exit(1);
 }
 
-client.login(process.env.DISCORD_TOKEN);
+client.login(token);

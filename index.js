@@ -44,7 +44,7 @@ const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const tempVoiceChannels = new Set();
 
 // ============================================================================
-// 3. UNICODE FONT & STYLE ENGINE (EXACT VIDEO STYLE)
+// 3. UNICODE FONT & STYLE ENGINE
 // ============================================================================
 
 // Mathematical Bold Serif (A-Z, a-z, 0-9) for Category Headers & Featured VCs
@@ -130,8 +130,8 @@ function stripToPlain(name) {
   let s = normalizeUnicodeToAscii(name);
   // Remove emojis & pictographs
   s = s.replace(/\p{Extended_Pictographic}|\uFE0F|\u200D/gu, ' ');
-  // Remove decorative border & symbol characters
-  s = s.replace(/[ใไʅʃƪ╭╮꧁꧂├┤⊴⊵⪋⪌⪬⪭◅▻・•·✦✧┊┃│║《》¤─━―—=┌┐⭐]/g, ' ');
+  // Remove decorative border & symbol characters (old & new category styles)
+  s = s.replace(/[၇ใไʅʃƪ╭╮꧁꧂├┤⊴⊵⪨⪩⪋⪌⪬⪭◅▻・•·✦✧┊┃│║《》¤─━―—=┌┐⭐]/g, ' ');
   // Remove leading/trailing pipes, dashes, punctuation
   s = s.replace(/\|+/g, ' ');
   s = s.replace(/^[\s\-_.•:]+|[\s\-_.•:]+$/g, '');
@@ -143,16 +143,13 @@ function canonicalKey(name) {
   return stripToPlain(name).toLowerCase().replace(/[^a-z0-9]+/g, '');
 }
 
-function formatCategoryName(plainName, isPrivateOrnate = false) {
+// New category style: ၇————— ├⪨ • 𝐕𝐄𝐑𝐈𝐅𝐘 • ⪩┤ —————၇
+function formatCategoryName(plainName) {
   const upper = plainName.trim().toUpperCase();
   const styled = toBoldSerif(upper);
-  if (isPrivateOrnate || /\bPVT\b/i.test(upper)) {
-    const dashes = upper.length >= 11 ? '──' : '───';
-    return `꧁${dashes} ✦ ${styled} ✦ ${dashes}꧂`;
-  }
-  // Adaptive dash count so mobile sidebar never truncates with "..."
-  const dashes = upper.length >= 11 ? '───' : upper.length >= 8 ? '────' : '─────';
-  return `ใ${dashes} ├⊴・${styled}・⊵┤ ${dashes}ไ`;
+  // Adaptive dash count so longer category names fit cleanly on mobile
+  const dashes = upper.length >= 11 ? '———' : upper.length >= 8 ? '————' : '—————';
+  return `၇${dashes} ├⪨ • ${styled} • ⪩┤ ${dashes}၇`;
 }
 
 function toTitleCasePreservingAcronyms(text, isTextChannel = true) {
@@ -322,7 +319,7 @@ const ROLES_CONFIG = [
 ];
 
 // ============================================================================
-// 5. SERVER CHANNEL BLUEPRINT (MATCHING UPLOADED VIDEO LAYOUT & TEXT STYLE)
+// 5. SERVER CHANNEL BLUEPRINT
 // ============================================================================
 function buildServerBlueprint(ownerLabel = 'OWNER') {
   const cleanOwner = ownerLabel.trim().toUpperCase();
@@ -372,7 +369,6 @@ function buildServerBlueprint(ownerLabel = 'OWNER') {
     },
     {
       name: `${cleanOwner} PVT`,
-      ornate: true,
       access: 'owner',
       channels: [
         { emoji: '🔊', name: 'Friends VC', type: 'voice', styleMode: 'ornate-bold' },
@@ -563,7 +559,7 @@ async function runSetupChannels(guild, ownerLabel = 'OWNER') {
   let skipped = 0;
 
   for (const catSpec of blueprint) {
-    const formattedCatName = formatCategoryName(catSpec.name, Boolean(catSpec.ornate));
+    const formattedCatName = formatCategoryName(catSpec.name);
     const catKey = canonicalKey(catSpec.name);
 
     let category = guild.channels.cache.find(
@@ -664,6 +660,44 @@ async function runSetupChannels(guild, ownerLabel = 'OWNER') {
   return { categoriesCreated, channelsCreated, skipped };
 }
 
+// Style ONLY categories (leaves all text, voice, announcement & stage channels untouched)
+async function runStyleCategories(guild) {
+  await guild.channels.fetch();
+  let renamed = 0;
+  let skipped = 0;
+  let failed = 0;
+
+  for (const [, channel] of guild.channels.cache) {
+    if (channel.type !== ChannelType.GuildCategory) {
+      continue;
+    }
+
+    const plain = stripToPlain(channel.name);
+    if (!plain) {
+      skipped++;
+      continue;
+    }
+
+    const targetName = formatCategoryName(plain);
+
+    if (channel.name === targetName) {
+      skipped++;
+      continue;
+    }
+
+    try {
+      await channel.setName(targetName, 'Dhayre Setup Bot - Category Styling');
+      renamed++;
+      await delay(500);
+    } catch (err) {
+      failed++;
+      console.error(`Could not rename category ${channel.name}:`, err.message);
+    }
+  }
+
+  return { renamed, skipped, failed };
+}
+
 async function runStyleChannels(guild) {
   await guild.channels.fetch();
   let renamed = 0;
@@ -691,7 +725,7 @@ async function runStyleChannels(guild) {
 
     let targetName;
     if (channel.type === ChannelType.GuildCategory) {
-      targetName = formatCategoryName(plain, /\bPVT\b/i.test(plain));
+      targetName = formatCategoryName(plain);
     } else {
       const isText =
         channel.type === ChannelType.GuildText ||
@@ -834,6 +868,7 @@ client.on('messageCreate', async (message) => {
     '!setup-all',
     '!setup-roles',
     '!setup-channels',
+    '!style-categories',
     '!style-channels',
     '!post-role-info',
     '!help-setup',
@@ -856,16 +891,30 @@ client.on('messageCreate', async (message) => {
       .setTitle('⚙️ Dhayre Server Setup Bot — Commands')
       .setDescription(
         [
-          '`!setup-all [Name]` — Full new-server setup: creates all **34 roles**, all **11 categories & 39 channels** in the exact video style, sets permissions/VC limits/AFK/Join-To-Create, and styles any existing channels.',
+          '`!style-categories` — Restyles **only categories** into `၇————— ├⪨ • 𝐓𝐄𝐗𝐓 • ⪩┤ —————၇` without touching any channels.',
+          '`!setup-all [Name]` — Full new-server setup: creates all **34 roles**, all **11 categories & 39 channels**, sets permissions/VC limits/AFK/Join-To-Create, and styles existing channels.',
           '`!setup-roles` — Creates all 34 roles (skips existing ones).',
-          '`!setup-channels [Name]` — Creates all categories & channels in the exact video style (skips existing ones).',
-          '`!style-channels` — Restyles all existing categories & channels into the exact video text style.',
+          '`!setup-channels [Name]` — Creates all categories & channels (skips existing ones).',
+          '`!style-channels` — Restyles all existing categories & channels.',
           '`!post-role-info` — Posts the Dhayre role info guide in this channel.',
           '',
           '*Tip: Pass a name like `!setup-all Dhayre` to customize the `OWNER PVT` & `Owner Live` channels!*',
         ].join('\n')
       );
     return message.reply({ embeds: [embed] });
+  }
+
+  if (cmd === '!style-categories') {
+    const status = await message.reply(
+      '⏳ Styling **categories only** into `၇————— ├⪨ • 𝐓𝐄𝐗𝐓 • ⪩┤ —————၇` (channels will not be touched)...'
+    );
+    const res = await runStyleCategories(message.guild);
+    return status.edit(
+      `✅ **Categories Styled!** Renamed: **${res.renamed}** | Already matched/skipped: **${res.skipped}**` +
+        (res.failed > 0
+          ? ` | Rate-limited/failed: **${res.failed}** *(wait ~10 min for Discord's rename limit and run \`!style-categories\` again)*`
+          : '')
+    );
   }
 
   if (cmd === '!setup-roles') {
@@ -887,7 +936,7 @@ client.on('messageCreate', async (message) => {
   }
 
   if (cmd === '!style-channels') {
-    const status = await message.reply('⏳ Styling all categories & channels to match the video style...');
+    const status = await message.reply('⏳ Styling all categories & channels...');
     const res = await runStyleChannels(message.guild);
     return status.edit(
       `✅ **Styling Done!** Renamed: **${res.renamed}** | Already matched/skipped: **${res.skipped}**` +
